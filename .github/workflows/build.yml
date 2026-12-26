@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check that the tag, VERSION and release notes agree
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -24,7 +24,7 @@ jobs:
           [ -s "docs/releases/$(cat VERSION).md" ] || { echo "::error::docs/releases/$(cat VERSION).md is missing"; exit 1; }
       - name: Libraries from an earlier build
         id: deps
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .deps
           key: deps-${{ hashFiles('docker/Dockerfile', 'scripts/get-deps.sh', 'scripts/build-deps.sh', 'scripts/build-sender.sh', 'scripts/deps.sha256', 'packaging/projectm-fbo.patch') }}
@@ -40,7 +40,7 @@ jobs:
         run: docker/run.sh scripts/package.sh
       - name: Start the packaged app without a network
         run: DOCKER_ARGS="--network none" docker/run.sh bash tests/package_test.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Lot-Radio-rgds
           path: |
@@ -59,8 +59,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: Lot-Radio-rgds
           path: files

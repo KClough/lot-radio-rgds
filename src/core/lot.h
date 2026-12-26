@@ -15,7 +15,7 @@ namespace ba
 	{
 		std::string id, title, url;		// url is empty when there is no recording yet
 		std::string when;				// "Dec 23, 2026, 10 PM", New York time as on the site
-		std::string artists, genres, location;
+		std::string artists, genres, location, show, showKey;	// showKey: as in Name, empty when the site names no show
 		double length = 0;				// seconds, 0 when not known
 		std::vector<Track> tracks;		// in order of time
 	};
@@ -25,7 +25,7 @@ namespace ba
 	// A show or an artist. key: the name exactly as the site has it, which is what its filter compares with
 	struct Name { std::string name, key, note; int sets = 0; };		// sets: 0 when not known
 	struct NamePage { std::vector<Name> names; int total = 0; };
-	enum class Kind { All, Show, Artist, Search };		// Search: sets that match some words, best first
+	enum class Kind { All, Show, Artist, Search, Mine };		// Search: sets that match some words, best first. Mine: kept on the card, not asked for
 
 	// Unix seconds; when and day (2026-12-25) in New York time, which is offset seconds from UTC
 	struct Slot { std::string name, when, day, about; int64_t start = 0, end = 0; int offset = 0; };

@@ -16,7 +16,7 @@ endif()
 find_package(Threads REQUIRED)
 find_program(PYTHON3 python3 REQUIRED)
 
-add_library(core STATIC src/core/accent.cpp src/core/bluetooth.cpp src/core/json.cpp src/core/lot.cpp src/core/receiver.cpp src/core/sound.cpp src/core/stream.cpp)
+add_library(core STATIC src/core/accent.cpp src/core/bluetooth.cpp src/core/json.cpp src/core/library.cpp src/core/lot.cpp src/core/receiver.cpp src/core/sound.cpp src/core/stream.cpp)
 target_include_directories(core PUBLIC src)
 add_executable(core-test tests/core_test.cpp)
 target_link_libraries(core-test core)

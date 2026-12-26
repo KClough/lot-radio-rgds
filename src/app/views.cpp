@@ -43,7 +43,7 @@ namespace ba
 			}
 		}
 
-		const char* const TabNames[Tabs] = {"Live", "Sets", "Shows", "Artists", "Calendar", "Search"};
+		const char* const TabNames[Tabs] = {"", "Live", "Sets", "Shows", "Artists", "Calendar", "Search"};
 
 		void tabs(Canvas& c, const App& app)
 		{
@@ -51,7 +51,9 @@ namespace ba
 			{
 				const Rect& r = lay::tab[i];
 				bool on = (int)app.tab == i;
-				c.text(TabNames[i], r.x + r.w / 2, 23, Font::Body, on ? Text : Dim, Align::Center);
+				if (i == (int)Tab::Mine) c.pixels(art::starOn, r.x + r.w / 2, 23, on ? Text : Dim);
+				else if (i == (int)Tab::Search) c.pixels(art::glass, r.x + r.w / 2, 23, on ? Text : Dim);
+				else c.text(TabNames[i], r.x + r.w / 2, 23, Font::Body, on ? Text : Dim, Align::Center);
 				if (on) c.fill({r.x + 10, 44, r.w - 20, 4}, Accent);
 			}
 		}
@@ -76,8 +78,10 @@ namespace ba
 			c.fill({636, lay::list.y + y, 3, h}, Line);
 		}
 
-		// One row: false when it is below the list
-		bool row(Canvas& c, const Rows& r, int i, const std::string& name, const std::string& sub, Color col, int w = 628)
+		enum class Mark { None, Star, Check };
+
+		// One row: false when it is below the list. part: how much of a set was heard, 0 to 1
+		bool row(Canvas& c, const Rows& r, int i, const std::string& name, const std::string& sub, Color col, int w = 628, Mark mark = Mark::None, double part = 0)
 		{
 			int y = lay::list.y + (int)(i * lay::RowH - r.scroll);
 			if (y >= lay::list.y + lay::list.h) return false;
@@ -86,8 +90,16 @@ namespace ba
 				c.roundRect({6, y + 2, w, lay::RowH - 4}, Panel, 10);
 				c.fill({6, y + 12, 4, lay::RowH - 24}, Accent);
 			}
-			c.text(name, 22, y + (sub.empty() ? 30 : 20), Font::Body, col, Align::Left, w - 32);
-			c.text(sub, 22, y + 43, Font::Small, Dim, Align::Left, w - 32);
+			int room = w - 32 - (mark == Mark::None ? 0 : 34);
+			c.text(name, 22, y + (sub.empty() ? 30 : 20), Font::Body, col, Align::Left, room);
+			c.text(sub, 22, y + 43, Font::Small, Dim, Align::Left, room);
+			if (part > 0)
+			{
+				c.fill({22, y + 55, w - 32, 2}, Line);
+				c.fill({22, y + 55, std::max(2, (int)((w - 32) * std::min(1.0, part))), 2}, Accent);
+			}
+			if (mark == Mark::Star) c.pixels(art::starOn, w - 18, y + 30, Accent);
+			else if (mark == Mark::Check) c.pixels(art::check, w - 18, y + 30, Dim);
 			return true;
 		}
 
@@ -108,6 +120,88 @@ namespace ba
 			c.text(sub, 16, lay::mini.y + 46, Font::Small, app.state == State::Failed ? Red : Dim, Align::Left, 530);
 			c.roundRect(lay::miniKey, Accent, 12);
 			transport(c, app, lay::miniKey.x + lay::miniKey.w / 2, lay::miniKey.y + lay::miniKey.h / 2, Ink);
+		}
+
+		// The set to go on with after Live. Its key is quieter than Stop, which belongs to what is on
+		void waitingBar(Canvas& c, const Heard& h)
+		{
+			c.fill(lay::mini, Panel);
+			c.text(h.set.title, 16, lay::mini.y + 21, Font::Body, Text, Align::Left, 530);
+			std::string left = lengthText(h.set.length - h.pos);
+			c.text("Continue at " + clockText(h.pos) + (left.empty() ? "" : " · " + left + " left"), 16, lay::mini.y + 46, Font::Small, Dim, Align::Left, 530);
+			c.roundRect(lay::miniKey, Line, 12);
+			c.pixels(art::play, lay::miniKey.x + lay::miniKey.w / 2, lay::miniKey.y + lay::miniKey.h / 2, Accent);
+		}
+
+		// Today, yesterday, or Dec 22
+		std::string dayAgo(int64_t at, int64_t clock)
+		{
+			time_t t = at, n = clock, y = clock - 24 * 3600;
+			struct tm a, b;
+			char s[32];
+			localtime_r(&t, &a);
+			if (localtime_r(&n, &b); a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return "today";
+			if (localtime_r(&y, &b); a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return "yesterday";
+			strftime(s, sizeof s, "%b %e", &a);
+			std::string r = s;
+			if (size_t p = r.find("  "); p != std::string::npos) r.erase(p, 1);
+			return r;
+		}
+
+		void mineHead(Canvas& c, const App& app)
+		{
+			const char* const kinds[] = {"Recent", "Sets", "Shows", "Artists"};
+			for (int i = 0; i < 4; i++)
+			{
+				const Rect& r = lay::mine[i];
+				int n = i < 2 ? app.mineSets[i].total : app.mineNames[i - 2].total;
+				c.text(std::string(kinds[i]) + " " + number(n), r.x + r.w / 2, HeadY, Font::Small, i == app.mine ? Accent : Dim, Align::Center);
+				if (i == app.mine) c.fill({r.x + 8, r.y + 31, r.w - 16, 2}, Accent);
+			}
+		}
+
+		void mineEmpty(Canvas& c, int kind)
+		{
+			const char* const text[4][3] = {
+				{"Nothing heard yet", "Sets you play for 30 seconds are kept here,", "with the place where you left off"},
+				{"No favorite sets yet", "Hold A or your finger on a set,", "or tap the star while it plays"},
+				{"No favorite shows yet", "In Shows, hold A or your finger on a name,", "or tap the star at the top of its page"},
+				{"No favorite artists yet", "In Artists, hold A or your finger on a name,", "or tap the star at the top of its page"}};
+			c.text(text[kind][0], 320, 196, Font::Body, Text, Align::Center);
+			c.text(text[kind][1], 320, 232, Font::Small, Dim, Align::Center);
+			c.text(text[kind][2], 320, 256, Font::Small, Dim, Align::Center);
+		}
+
+		void menuView(Canvas& c, const App& app)
+		{
+			if (app.askClear)
+			{
+				c.text("Clear Recent?", 320, 160, Font::Title, Text, Align::Center);
+				c.text("Forgets " + count(app.mineSets[0].total, "set") + " and where you left off. Favorites stay", 320, 204, Font::Small, Dim, Align::Center, 610);
+				c.roundRect(lay::yes, Panel, 14);
+				c.text("Clear", lay::yes.x + lay::yes.w / 2, lay::yes.y + 30, Font::Body, Text, Align::Center);
+				c.roundRect(lay::no, Accent, 14);
+				c.text("Keep", lay::no.x + lay::no.w / 2, lay::no.y + 30, Font::Body, Ink, Align::Center);
+				hints(c, {{"X", "Clear"}, {"A", "Keep"}, {"B", "Keep"}});
+				return;
+			}
+			const Set& s = app.menuSet;
+			c.pixels(art::back, 22, 23, Accent);
+			c.text(s.title, 40, 23, Font::Body, Text, Align::Left, 580);
+			c.text(join(join(s.when, lengthText(s.length), " · "), s.tracks.empty() ? "" : count((int)s.tracks.size(), "track"), " · "), 22, 62, Font::Small, Dim, Align::Left, 600);
+			auto acts = app.menuActs();
+			Rows r;
+			r.cursor = std::min(app.menuCursor, (int)acts.size() - 1);
+			for (int i = 0; i < (int)acts.size(); i++)
+			{
+				using Act = App::Act;
+				bool star = acts[i] == Act::StarSet || acts[i] == Act::StarShow, on = acts[i] == Act::StarSet ? app.library.has(s.id) : star && app.library.has(Kind::Show, s.showKey);
+				const char* const names[] = {"Favorite this set", "Favorite the show", "Play from the start", "Remove from Recent", "Clear all of Recent..."};
+				std::string sub[] = {"", s.show, "Now at " + clockText(app.menuPlace()), "Forgets where you left off", "Asks first"};
+				row(c, r, i, names[(int)acts[i]], sub[(int)acts[i]], Text);
+				if (star) c.pixels(on ? art::starOn : art::starOff, 610, lay::list.y + i * lay::RowH + 30, on ? Accent : Dim);
+			}
+			hints(c, {{"A", "Choose"}, {"B", "Back"}});
 		}
 
 		// The words, and how much there is of each kind
@@ -160,7 +254,9 @@ namespace ba
 
 		void setsView(Canvas& c, const App& app, const SetList& l)
 		{
+			bool mine = l.kind == Kind::Mine, log = mine && !app.mine;
 			if (l.kind == Kind::Search) searchHead(c, app);
+			else if (mine) mineHead(c, app);
 			else
 			{
 			int right = c.text(l.newest ? "Newest first" : "Oldest first", 624, HeadY, Font::Small, Dim, Align::Right);
@@ -169,7 +265,9 @@ namespace ba
 			else
 			{
 				c.pixels(art::back, 22, HeadY, Accent);
-				int room = 624 - right - 20 - 40, w = n.empty() ? 0 : c.width(n, Font::Small) + 14;
+				bool star = app.library.has(l.kind, l.key);
+				c.pixels(star ? art::starOn : art::starOff, lay::star.x + lay::star.w / 2, HeadY, star ? Accent : Text);
+				int room = std::min(624 - right - 20, lay::star.x) - 40, w = n.empty() ? 0 : c.width(n, Font::Small) + 14;
 				w = c.text(l.title, 40, HeadY, Font::Body, Text, Align::Left, room - w);
 				c.text(n, 40 + w + 14, HeadY, Font::Small, Dim);
 			}
@@ -182,9 +280,22 @@ namespace ba
 				bool on = !app.isLive && app.current.id == s.id && app.active();
 				std::string sub = join(join(s.when, lengthText(s.length), " · "), s.tracks.empty() ? "" : count((int)s.tracks.size(), "track"), " · ");
 				if (s.url.empty()) sub = join(s.when, "not available yet", " · ");
-				if (!row(c, l, i, s.title, sub, s.url.empty() ? Dim : on ? Accent : Text)) break;
+				const Heard* h = app.library.find(s.id);
+				double part = h && !h->done && s.length > 0 ? h->pos / s.length : 0;
+				if (h && !h->done && h->set.length > 0) part = h->pos / h->set.length;
+				Mark mark = app.library.has(s.id) ? Mark::Star : log && h && h->done ? Mark::Check : Mark::None;
+				Color col = s.url.empty() || (log && h && h->done) ? Dim : Text;
+				if (log && h)
+				{
+					std::string left = h->done ? "Heard" : lengthText(h->set.length - h->pos);
+					sub = join(left.empty() || h->done ? left : left + " left", dayAgo(h->at, time(nullptr)), " · ");
+				}
+				if (app.gone(i)) { sub = "Removed · A puts it back"; col = Dim; part = 0; mark = Mark::None; }
+				else if (on) col = Accent;
+				if (!row(c, l, i, s.title, sub, col, 628, mark, part)) break;
 			}
-			listNote(c, l, size, l.err, l.loading ? (l.kind == Kind::Search && !size ? "Searching..." : "Loading sets...") : size ? "" : l.kind == Kind::Search ? "Nothing found" : "No recordings yet");
+			if (mine) { if (!size) mineEmpty(c, app.mine); }
+			else listNote(c, l, size, l.err, l.loading ? (l.kind == Kind::Search && !size ? "Searching..." : "Loading sets...") : size ? "" : l.kind == Kind::Search ? "Nothing found" : "No recordings yet");
 			c.clip(nullptr);
 			scrollBar(c, l.scroll, std::max(l.total, size));
 		}
@@ -194,17 +305,21 @@ namespace ba
 			bool artists = app.tab == Tab::Artists;
 			const NameList& l = app.nameList();
 			int size = (int)l.names.size();
-			bool search = app.tab == Tab::Search;
-			if (search) searchHead(c, app);
+			bool mine = app.tab == Tab::Mine, search = app.tab == Tab::Search || mine;
+			if (mine) mineHead(c, app);
+			else if (search) searchHead(c, app);
 			else if (size) c.text(count(size, artists ? "artist" : "show"), 22, HeadY, Font::Small, Dim);
 			if (l.loading && size && !search) c.text("Loading more...", 624, HeadY, Font::Small, Dim, Align::Right);
 			c.clip(&lay::list);
 			for (int i = std::max(0, (int)(l.scroll / lay::RowH)); i < size; i++)
 			{
 				const Name& n = l.names[i];
-				if (!row(c, l, i, n.name, join(n.sets ? count(n.sets, "set") : "", n.note, " · "), Text, search ? 628 : 590)) break;
+				bool gone = app.gone(i);
+				Mark mark = !gone && app.library.has(app.kindOfNames(), n.key) ? Mark::Star : Mark::None;
+				if (!row(c, l, i, n.name, gone ? "Removed · A puts it back" : join(n.sets ? count(n.sets, "set") : "", n.note, " · "), gone ? Dim : Text, search ? 628 : 590, mark)) break;
 			}
-			listNote(c, l, size, l.err, l.loading && !size ? (search ? "Searching..." : "Loading...") : search && !size ? "Nothing found" : "");
+			if (mine) { if (!size) mineEmpty(c, app.mine); }
+			else listNote(c, l, size, l.err, l.loading && !size ? (search ? "Searching..." : "Loading...") : search && !size ? "Nothing found" : "");
 			c.clip(nullptr);
 			if (search) scrollBar(c, l.scroll, size);
 			if (!size || search) return;
@@ -298,7 +413,7 @@ namespace ba
 			visualKeys(c, app, app.visuals ? lay::visualLive : &lay::visualLiveOff);
 			if (app.sound.usable()) drawSoundButton(c, app.sound, lay::liveSound, true);
 			std::vector<const Slot*> later;
-			for (auto& s : app.live.slots) if (s.start > clock && s.start < clock + 24 * 3600 && later.size() < 3) later.push_back(&s);
+			for (auto& s : app.live.slots) if (s.start > clock && s.start < clock + 24 * 3600 && later.size() < (app.waiting() || !app.isLive ? 2 : 3)) later.push_back(&s);
 			if (later.empty()) return;
 			c.text("Coming up, New York time", 24, 306, Font::Small, Accent);
 			int y = 336;
@@ -310,16 +425,29 @@ namespace ba
 			}
 		}
 
+		void mineHints(Canvas& c, const App& app, bool any, const char* a, const char* held)
+		{
+			int at = app.mine < 2 ? app.mineSets[app.mine].cursor : app.mineNames[app.mine - 2].cursor;
+			if (!any) hints(c, {{"Left Right", "Kind"}, {"L R", "Tabs"}, {"X", "Search"}, {"B", "Close"}});
+			else if (app.gone(at)) hints(c, {{"A", "Put back"}, {"Left Right", "Kind"}, {"L R", "Tabs"}, {"X", "Search"}, {"B", "Close"}});
+			else hints(c, {{"A", a}, {"Hold A", held}, {"Left Right", "Kind"}, {"L R", "Tabs"}, {"X", "Search"}});
+		}
+
 		void playerView(Canvas& c, const App& app)
 		{
 			const Set& s = app.current;
 			c.pixels(art::back, 22, 23, Accent);
 			c.text("Back", 40, 23, Font::Body, Text);
+			bool star = app.library.has(s.id);
+			c.roundRect(lay::setStar, Panel, 12);
+			c.pixels(star ? art::starOn : art::starOff, lay::setStar.x + lay::setStar.w / 2, lay::setStar.y + lay::setStar.h / 2, star ? Accent : Text);
 			std::string st = app.stateText();
 			visualKeys(c, app, lay::visualSet);
+			bool note = st.empty() && app.continued();
+			if (note) st = "Continued at " + clockText(app.startedAt());
 			if (st.empty() && (app.sound.there() || app.sound.onBlue())) st = "On " + app.sound.name();
 			bool twoKeys = app.showVisuals() && app.active();		// they take the corner
-			c.text(st, twoKeys ? 404 : 624, 23, Font::Small, app.state == State::Failed ? Red : Dim, Align::Right, twoKeys ? 270 : 460);
+			c.text(st, twoKeys ? 404 : 624, 23, Font::Small, app.state == State::Failed ? Red : note ? Accent : Dim, Align::Right, twoKeys ? 194 : 412);
 			c.text(s.title, 320, 62, Font::Title, Text, Align::Center, 600);
 			c.text(join(join(s.when, s.location, " · "), s.genres, " · "), 320, 95, Font::Small, Dim, Align::Center, 600);
 
@@ -425,12 +553,14 @@ namespace ba
 			return;
 		}
 		if (app.sound.page() != Sound::Page::Shut) { drawSoundPage(c, app.sound); return; }
+		if (app.menu) { menuView(c, app); return; }
 		if (app.inPlayer)
 		{
 			playerView(c, app);
 			bool list = !app.current.tracks.empty();
-			std::vector<std::pair<const char*, const char*>> h{{"A", app.state == State::Playing ? "Pause" : "Play"}, {"Left Right", "30 s"}, {"L R", list ? "Track" : "5 min"}, {"Y", app.fillText()}, {"B", "Back"}};
-			if (app.hasSoundKey()) h.insert(h.begin() + 3, {"X", "Sound"});
+			std::vector<std::pair<const char*, const char*>> h{{"A", app.state == State::Playing ? "Pause" : "Play"}, {"Hold A", "More"}, {"Left Right", "30 s"}, {"L R", list ? "Track" : "5 min"}, {"B", "Back"}};
+			if (app.hasSoundKey()) h.insert(h.begin() + 4, {"X", "Sound"});
+			else h.insert(h.begin() + 4, {"Y", app.fillShort()});
 			hints(c, h);
 			return;
 		}
@@ -438,9 +568,12 @@ namespace ba
 		if (app.tab == Tab::Live)
 		{
 			liveView(c, app, clock);
+			const Heard* next = app.waiting();
 			if (!app.isLive) mini(c, app, clock);
-			std::vector<std::pair<const char*, const char*>> h{{"A", app.isLive && app.active() ? "Stop" : "Play"}, {"L R", "Tabs"}, {"Y", app.fillText()}, {"B", "Close"}};
+			else if (next) waitingBar(c, *next);
+			std::vector<std::pair<const char*, const char*>> h{{"A", app.isLive && app.active() ? "Stop" : "Play"}, {"L R", "Tabs"}, {"Y", next ? app.fillShort() : app.fillText()}, {"B", "Close"}};
 			if (app.hasSoundKey()) h.insert(h.begin() + 2, {"X", "Sound"});
+			if (next) h.insert(h.begin() + 1, {"Select", "Continue"});
 			hints(c, h);
 			return;
 		}
@@ -465,14 +598,17 @@ namespace ba
 		else if (app.inNames())
 		{
 			namesView(c, app);
-			if (app.tab == Tab::Search) hints(c, {{"A", "Sets"}, {"Left Right", "Kind"}, {"X", "Keyboard"}, {"L R", "Tabs"}, {"B", "Back"}});
-			else hints(c, {{"A", "Sets"}, {"Left Right", "Letter"}, {"L R", "Tabs"}, {"X", "Search"}, {"B", "Close"}});
+			bool any = !app.nameList().names.empty();
+			if (app.tab == Tab::Mine) mineHints(c, app, any, "Sets", "Favorite");
+			else if (app.tab == Tab::Search) hints(c, {{"A", "Sets"}, {"Hold A", "Favorite"}, {"Left Right", "Kind"}, {"X", "Keyboard"}, {"B", "Back"}});
+			else hints(c, {{"A", "Sets"}, {"Hold A", "Favorite"}, {"Left Right", "Letter"}, {"L R", "Tabs"}, {"X", "Search"}});
 		}
 		else if (const SetList* l = app.setList())
 		{
 			setsView(c, app, *l);
-			if (l->kind == Kind::Search) hints(c, {{"A", "Play"}, {"Left Right", "Kind"}, {"X", "Keyboard"}, {"L R", "Tabs"}, {"B", "Back"}});
-			else hints(c, {{"A", "Play"}, {"Y", l->newest ? "Oldest first" : "Newest first"}, {"L R", "Tabs"}, {"X", "Search"}, {"B", app.tab == Tab::Sets ? "Close" : "Back"}});
+			if (l->kind == Kind::Mine) mineHints(c, app, !l->sets.empty(), "Play", "More");
+			else if (l->kind == Kind::Search) hints(c, {{"A", "Play"}, {"Hold A", "More"}, {"Left Right", "Kind"}, {"X", "Keyboard"}, {"B", "Back"}});
+			else hints(c, {{"A", "Play"}, {"Hold A", "More"}, {"Y", l->newest ? "Oldest" : "Newest"}, {"L R", "Tabs"}, {"X", "Search"}, {"B", app.tab == Tab::Sets ? "Close" : "Back"}});
 		}
 	}
 }

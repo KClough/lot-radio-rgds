@@ -1,5 +1,6 @@
 // Reading what the site sends, picking the quality, and the small text helpers.
 #include "core/accent.h"
+#include "core/library.h"
 #include "core/text.h"
 #include <sys/stat.h>
 #include <unistd.h>
@@ -53,7 +54,7 @@ int main()
 		const Set& s = p.sets[0];
 		CHECK(s.title == "\xE2\x99\xBB $$ Night" && s.when == "Dec 23, 2026, 10 PM" && s.length == 7200 && s.genres == "Soul, House");
 		CHECK(s.tracks.size() == 2 && s.tracks[0].title == "one" && s.tracks[0].at == 0 && s.tracks[1].at == 600);
-		CHECK(p.sets[1].title == "Show" && p.sets[1].url.empty() && p.sets[1].when.empty());
+		CHECK(p.sets[1].title == "Show" && p.sets[1].url.empty() && p.sets[1].when.empty() && p.sets[1].showKey == "Show" && s.show.empty());
 	}
 	CHECK(!readSets("Server action not found.", p) && !readSets("1:E{\"digest\":\"1\"}\n", p) && !readSets("", p) && !readSets("2:Tffff,ab", p));
 
@@ -124,6 +125,52 @@ int main()
 	CHECK(readAccent(conf, dir).color == 0x4A9FE0);
 	remove(conf.c_str()); remove(ocean.c_str()); rmdir((dir + "/themes").c_str()); rmdir(dir.c_str());
 	CHECK(upper('a') == 'A' && upper(0xE9) == 0xC9 && upper(0xF7) == 0xF7 && upper(0x142) == 0x141 && upper(0x17E) == 0x17D && upper(0x101) == 0x100 && upper(0x100) == 0x100 && upper(0x436) == 0x416 && upper(0x451) == 0x401 && upper(0xDF) == 0xDF);
+
+	// What the listener keeps
+	char keep[] = "/tmp/lot-keepXXXXXX";
+	CHECK(mkdtemp(keep));
+	std::string lib = std::string(keep) + "/library.json", spot = std::string(keep) + "/place.json";
+	auto make = [](const std::string& id) { Set s; s.id = id; s.title = "T \"" + id + "\""; s.url = "https://a/" + id; s.length = 3600; s.show = s.showKey = "Show"; s.tracks = {{60, "one", "A"}, {600, "two", ""}}; return s; };
+	{
+		Library l(keep);
+		CHECK(l.recent.empty() && !l.unfinished() && l.resumeAt("a") == 0);
+		l.heard(make("a"), 100, 3600, 1798300000);
+		l.heard(make("b"), 200, 3600, 1798300100);
+		l.heard(make("b"), 900, 3600, 1798300200);
+		l.savePlace();
+		CHECK(l.recent.size() == 2 && l.recent[0].set.id == "b" && l.unfinished()->set.id == "b");
+		l.toggle(make("a")); l.toggle(make("b"));
+		l.toggle(Kind::Show, {"Zed", "Zed", "", 3}); l.toggle(Kind::Show, {"alpha", "alpha", "x", 0}); l.toggle(Kind::Artist, {"$x", "$x", "", 0});
+	}
+	{
+		Library l(keep);
+		CHECK(l.recent.size() == 2 && l.resumeAt("b") == 895 && l.resumeAt("a") == 95 && l.recent[0].at == 1798300200 && l.recent[1].set.tracks.size() == 2 && l.recent[1].set.tracks[1].at == 600);
+		CHECK(l.sets.size() == 2 && l.sets[0].item.id == "b" && l.sets[0].item.title == "T \"b\"" && l.sets[0].item.showKey == "Show");
+		CHECK(l.shows.size() == 2 && l.shows[0].item.name == "alpha" && l.shows[1].item.sets == 3 && l.has(Kind::Artist, "$x") && !l.has(Kind::Show, "$x"));
+		l.heard(make("a"), 3500, 3600, 1798300300);		// two minutes from the end: heard
+		CHECK(l.recent[0].set.id == "a" && l.recent[0].done && l.resumeAt("a") == 0 && l.unfinished()->set.id == "b");
+		l.heard(make("a"), 1000, 3600, 1798300400);		// and back again
+		CHECK(!l.recent[0].done && l.resumeAt("a") == 995);
+		l.remove("a");
+		CHECK(l.recent.size() == 2 && !l.find("a") && l.unfinished()->set.id == "b" && Library(keep).recent.size() == 1);
+		l.putBack("a");
+		CHECK(l.resumeAt("a") == 995 && Library(keep).recent.size() == 2);
+		l.finished("b");
+		l.toggle(make("b"));
+		CHECK(!l.has("b") && l.sets.size() == 2);
+		l.tidy();
+		CHECK(l.sets.size() == 1 && l.recent.size() == 2);
+		for (int i = 0; i < 120; i++) l.heard(make("n" + std::to_string(i)), 70, 3600, 1798300500 + i);
+		CHECK((int)l.recent.size() == Library::Most && l.recent[0].set.id == "n119");
+		l.clear();
+		Library again(keep);
+		CHECK(again.recent.empty() && again.sets.size() == 1 && again.shows.size() == 2);
+	}
+	CHECK(Library::nearEnd(3481, 3600) && !Library::nearEnd(3479, 3600) && !Library::nearEnd(500, 600) && !Library::nearEnd(5, 0));
+	put(lib.c_str(), "{\"sets\": [ broken");
+	CHECK(Library(keep).sets.empty() && !access((lib + ".bad").c_str(), F_OK));		// kept, not overwritten
+	remove(lib.c_str()); remove((lib + ".bad").c_str()); remove(spot.c_str());
+	CHECK(!rmdir(keep));
 	printf(bad ? "%d failed\n" : "core-test ok\n", bad);
 	return bad != 0;
 }

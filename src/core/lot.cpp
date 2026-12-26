@@ -97,6 +97,8 @@ namespace ba
 		return r;
 	}
 
+	static std::string key(const std::string& s);
+
 	bool readSets(const std::string& body, SetPage& out)
 	{
 		std::string raw;
@@ -123,6 +125,8 @@ namespace ba
 			s.artists = names(e["artists"]);
 			s.genres = names(e["genres"]);
 			s.location = text(e["location"]["name"]);
+			s.show = text(e["show"]["name"]);
+			if (!s.show.empty()) s.showKey = key(e["show"]["name"].str());
 			int64_t from = parseTime(e["startTimestamp"].str()), to = parseTime(e["endTimestamp"].str());
 			if (from && to > from) s.length = (double)(to - from);
 			for (auto& t : e["tracklist"].a)

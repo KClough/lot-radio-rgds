@@ -1,0 +1,240 @@
+#include "library.h"
+#include "json.h"
+#include "text.h"
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+
+namespace ba
+{
+	namespace
+	{
+		bool readFile(const std::string& path, Json& j)
+		{
+			std::ifstream f(path);
+			std::string text((std::istreambuf_iterator<char>(f)), {});
+			return Json::parse(text, j);
+		}
+
+		// A full card or a loss of power leaves the old file as it was
+		void writeFile(const std::string& path, const Json& j)
+		{
+			std::string tmp = path + ".new";
+			{
+				std::ofstream f(tmp);
+				f << j.dump() << "\n";
+				f.close();
+				if (!f) { remove(tmp.c_str()); return; }
+			}
+			if (rename(tmp.c_str(), path.c_str())) remove(tmp.c_str());
+		}
+
+		int64_t whole(const Json& j) { return j.type == Json::Number && j.n > 0 && j.n < 1e12 ? (int64_t)j.n : 0; }
+		Json number(double n) { Json j(0); j.n = n; return j; }
+
+		Json fromSet(const Set& s)
+		{
+			Json tracks = Json::array();
+			for (auto& t : s.tracks) tracks.a.push_back(std::move(Json::object().set("at", number(t.at)).set("title", t.title).set("artist", t.artist)));
+			Json j = Json::object();
+			j.set("id", s.id).set("title", s.title).set("url", s.url).set("when", s.when).set("artists", s.artists).set("genres", s.genres).set("location", s.location);
+			j.set("show", s.show).set("showKey", s.showKey).set("length", number(s.length)).set("tracks", tracks);
+			return j;
+		}
+
+		bool toSet(const Json& j, Set& s)
+		{
+			s.id = j["id"].str();
+			s.title = j["title"].str();
+			s.url = j["url"].str();
+			if (!startsWith(s.url, "https://")) s.url.clear();
+			s.when = j["when"].str();
+			s.artists = j["artists"].str();
+			s.genres = j["genres"].str();
+			s.location = j["location"].str();
+			s.show = j["show"].str();
+			s.showKey = j["showKey"].str();
+			s.length = (double)whole(j["length"]);
+			for (auto& t : j["tracks"].a) s.tracks.push_back({(double)whole(t["at"]), t["title"].str(), t["artist"].str()});
+			return !s.id.empty() && !s.title.empty();
+		}
+
+		bool before(const Favorite<Name>& a, const Favorite<Name>& b)
+		{
+			int x = letterOf(a.item.name), y = letterOf(b.item.name);
+			return x != y ? x < y : lower(a.item.name) < lower(b.item.name);
+		}
+	}
+
+	Library::Library(const std::string& folder) : file(folder + "/library.json"), place(folder + "/place.json") { load(); }
+
+	void Library::load()
+	{
+		Json j;
+		if (!readFile(file, j) || j.type != Json::Object)
+		{
+			rename(file.c_str(), (file + ".bad").c_str());		// if there is one, it is not overwritten
+			return;
+		}
+		for (auto& e : j["recent"].a)
+		{
+			Heard h;
+			if (!toSet(e["set"], h.set) || (int)recent.size() >= Most) continue;
+			h.pos = (double)whole(e["pos"]);
+			h.done = e["done"].boolean(false);
+			h.at = whole(e["at"]);
+			recent.push_back(std::move(h));
+		}
+		for (auto& e : j["sets"].a) { Favorite<Set> f; if (toSet(e, f.item)) sets.push_back(std::move(f)); }
+		for (Kind k : {Kind::Show, Kind::Artist})
+		{
+			for (auto& e : j[k == Kind::Show ? "shows" : "artists"].a)
+			{
+				Name n{e["name"].str(), e["key"].str(), e["note"].str(), e["sets"].num(0)};
+				if (!n.name.empty() && !n.key.empty()) names(k).push_back({std::move(n), false});
+			}
+			std::sort(names(k).begin(), names(k).end(), before);
+		}
+		if (!readFile(place, j)) return;
+		for (auto& h : recent) if (h.set.id == j["id"].str() && whole(j["at"]) >= h.at) { h.pos = (double)whole(j["pos"]); h.at = whole(j["at"]); }
+	}
+
+	void Library::save() const
+	{
+		Json r = Json::array(), s = Json::array(), j = Json::object();
+		for (auto& h : recent) if (!h.gone) r.a.push_back(std::move(Json::object().set("set", fromSet(h.set)).set("pos", number(h.pos)).set("done", h.done).set("at", number((double)h.at))));
+		for (auto& f : sets) if (!f.gone) s.a.push_back(fromSet(f.item));
+		j.set("recent", r).set("sets", s);
+		for (auto* l : {&shows, &artists})
+		{
+			Json n = Json::array();
+			for (auto& f : *l) if (!f.gone) n.a.push_back(std::move(Json::object().set("name", f.item.name).set("key", f.item.key).set("note", f.item.note).set("sets", f.item.sets)));
+			j.set(l == &shows ? "shows" : "artists", n);
+		}
+		writeFile(file, j);
+	}
+
+	void Library::savePlace()
+	{
+		if (recent.empty() || recent[0].gone) return;
+		const Heard& h = recent[0];
+		writeFile(place, Json::object().set("id", h.set.id).set("pos", number(h.pos)).set("at", number((double)h.at)));
+	}
+
+	// ---- what was heard
+
+	const Heard* Library::find(const std::string& id) const
+	{
+		for (auto& h : recent) if (h.set.id == id) return h.gone ? nullptr : &h;
+		return nullptr;
+	}
+
+	const Heard* Library::unfinished() const
+	{
+		for (auto& h : recent) if (!h.gone && !h.done && !h.set.url.empty()) return &h;
+		return nullptr;
+	}
+
+	double Library::resumeAt(const std::string& id) const
+	{
+		const Heard* h = find(id);
+		return h && !h->done ? std::max(0.0, h->pos - Rewind) : 0;
+	}
+
+	bool Library::nearEnd(double pos, double length) { return length > 0 && pos > length - std::min(120.0, length / 10); }
+
+	void Library::heard(const Set& s, double pos, double length, int64_t clock)
+	{
+		size_t i = 0;
+		while (i < recent.size() && recent[i].set.id != s.id) i++;
+		bool isNew = i == recent.size(), moved = i > 0, done = nearEnd(pos, length);
+		if (isNew) { recent.insert(recent.begin(), Heard()); recent[0].set = s; }
+		else if (moved) std::rotate(recent.begin(), recent.begin() + i, recent.begin() + i + 1);
+		Heard& h = recent[0];
+		bool other = isNew || moved || h.done != done || h.gone;
+		if (length > 0) h.set.length = length;
+		h.pos = pos;
+		h.done = done;
+		h.gone = false;
+		h.at = clock;
+		if (!other) return;
+		if ((int)recent.size() > Most) recent.pop_back();
+		revision++;
+		save();
+	}
+
+	void Library::finished(const std::string& id)
+	{
+		for (auto& h : recent) if (h.set.id == id && !h.done) { h.done = true; revision++; save(); }
+	}
+
+	void Library::remove(const std::string& id)
+	{
+		for (auto& h : recent) if (h.set.id == id) h.gone = true;
+		revision++;
+		save();
+	}
+
+	void Library::putBack(const std::string& id)
+	{
+		for (auto& h : recent) if (h.set.id == id) h.gone = false;
+		revision++;
+		save();
+	}
+
+	void Library::clear()
+	{
+		recent.clear();
+		revision++;
+		save();
+		::remove(place.c_str());
+	}
+
+	// ---- favorites
+
+	bool Library::has(const std::string& id) const { return std::any_of(sets.begin(), sets.end(), [&](auto& f) { return f.item.id == id && !f.gone; }); }
+
+	bool Library::has(Kind kind, const std::string& key) const
+	{
+		auto& l = const_cast<Library*>(this)->names(kind);
+		return std::any_of(l.begin(), l.end(), [&](auto& f) { return f.item.key == key && !f.gone; });
+	}
+
+	void Library::toggle(const Set& s)
+	{
+		auto i = std::find_if(sets.begin(), sets.end(), [&](auto& f) { return f.item.id == s.id; });
+		if (i != sets.end()) i->gone = !i->gone;
+		else sets.insert(sets.begin(), {s, false});
+		revision++;
+		save();
+	}
+
+	void Library::toggle(Kind kind, const Name& n)
+	{
+		auto& l = names(kind);
+		auto i = std::find_if(l.begin(), l.end(), [&](auto& f) { return f.item.key == n.key; });
+		if (i != l.end()) i->gone = !i->gone;
+		else { l.push_back({n, false}); std::sort(l.begin(), l.end(), before); }
+		revision++;
+		save();
+	}
+
+	void Library::refresh(Kind kind, const std::vector<Name>& more)
+	{
+		for (auto& f : names(kind))
+			for (auto& n : more)
+				if (n.key == f.item.key && ((n.sets && n.sets != f.item.sets) || (!n.note.empty() && n.note != f.item.note)))
+				{
+					if (n.sets) f.item.sets = n.sets;
+					if (!n.note.empty()) f.item.note = n.note;
+					revision++;
+				}
+	}
+
+	void Library::tidy()
+	{
+		auto drop = [&](auto& l) { size_t n = l.size(); l.erase(std::remove_if(l.begin(), l.end(), [](auto& e) { return e.gone; }), l.end()); if (l.size() != n) revision++; };
+		drop(recent); drop(sets); drop(shows); drop(artists);
+	}
+}

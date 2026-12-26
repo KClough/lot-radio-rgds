@@ -9,7 +9,7 @@ namespace ba
 	namespace
 	{
 		const char* const LiveUrl = "https://live-test.thelotradio.com/live/index.m3u8";	// until the site has answered
-		constexpr int64_t FirstPicture = 20000, Stall = 12000, LongPause = 20000;
+		constexpr int64_t FirstPicture = 20000, Stall = 12000, LongPause = 20000, HoldMs = 500;
 		constexpr int MaxRetries = 3;
 	}
 
@@ -37,7 +37,7 @@ namespace ba
 
 	bool App::answerSets(SiteAnswer& a)
 	{
-		for (SetList* l : {&all, &chosen[0], &chosen[1], &chosen[2], &found})
+		for (SetList* l : {&all, &chosen[0], &chosen[1], &chosen[2], &chosen[3], &found})
 		{
 			if (a.tag != l->tag) continue;		// no list has the tag when the order or the choice was changed meanwhile
 			l->loading = false;
@@ -89,6 +89,7 @@ namespace ba
 			return true;
 		}
 		addNames(w, a.names.names);
+		library.refresh(w ? Kind::Artist : Kind::Show, a.names.names);
 		if (a.type == SiteAnswer::Names)
 		{
 			l.total = a.names.total;
@@ -116,13 +117,14 @@ namespace ba
 	{
 		SetList& l = chosen[w];
 		picked[w] = true;
-		Kind kind = w == 1 || (w == 2 && scope == 2) ? Kind::Artist : Kind::Show;
+		Kind kind = kindOfNames();
 		if (l.key != n.key || l.kind != kind || l.err != Err::None)
 		{
 			l = SetList();
 			l.kind = kind;
 			l.key = n.key;
 			l.title = n.name;
+			l.from = n;
 			loadMore(l, true);
 		}
 		fling = 0;
@@ -281,6 +283,191 @@ namespace ba
 		if (!to.empty()) showDay(to, time(nullptr));
 	}
 
+	// ---- what is kept on the card
+
+	const SetList* App::setList() const
+	{
+		switch (tab)
+		{
+		case Tab::Sets: return &all;
+		case Tab::Shows: case Tab::Artists: return picked[which()] ? &chosen[which()] : nullptr;
+		case Tab::Search: return typing ? nullptr : picked[2] ? &chosen[2] : scope ? nullptr : &found;
+		case Tab::Mine: return picked[3] ? &chosen[3] : mine < 2 ? &mineSets[mine] : nullptr;
+		default: return nullptr;
+		}
+	}
+
+	bool App::gone(int i) const
+	{
+		if (tab != Tab::Mine || picked[3] || i < 0) return false;
+		size_t n = i;
+		if (mine == 0) return n < library.recent.size() && library.recent[n].gone;
+		if (mine == 1) return n < library.sets.size() && library.sets[n].gone;
+		auto& l = mine == 2 ? library.shows : library.artists;
+		return n < l.size() && l[n].gone;
+	}
+
+	// The lists of Mine follow the library; the cursor stays on what it was on
+	void App::refreshMine()
+	{
+		if (mineSeen == library.revision) return;
+		mineSeen = library.revision;
+		for (int m = 0; m < 2; m++)
+		{
+			SetList& l = mineSets[m];
+			std::string at = l.cursor < (int)l.sets.size() ? l.sets[l.cursor].id : "";
+			l.kind = Kind::Mine;
+			l.asked = true;
+			l.sets.clear();
+			if (m) for (auto& f : library.sets) l.sets.push_back(f.item);
+			else for (auto& h : library.recent) l.sets.push_back(h.set);
+			l.total = (int)(m ? std::count_if(library.sets.begin(), library.sets.end(), [](auto& f) { return !f.gone; }) : std::count_if(library.recent.begin(), library.recent.end(), [](auto& h) { return !h.gone; }));
+			for (size_t i = 0; i < l.sets.size(); i++) if (l.sets[i].id == at) l.cursor = (int)i;
+			l.cursor = std::max(0, std::min(l.cursor, (int)l.sets.size() - 1));
+		}
+		for (int m = 0; m < 2; m++)
+		{
+			NameList& l = mineNames[m];
+			std::string at = l.cursor < (int)l.names.size() ? l.names[l.cursor].key : "";
+			l.names.clear();
+			l.total = 0;
+			for (auto& f : m ? library.artists : library.shows) { l.names.push_back(f.item); l.total += !f.gone; }
+			for (size_t i = 0; i < l.names.size(); i++) if (l.names[i].key == at) l.cursor = (int)i;
+			l.cursor = std::max(0, std::min(l.cursor, (int)l.names.size() - 1));
+		}
+		if (tab == Tab::Mine) clampScroll();
+		changed();
+	}
+
+	void App::setMine(int m)
+	{
+		mine = std::max(0, std::min(3, m));
+		picked[3] = false;
+		fling = 0;
+		library.tidy();
+		refreshMine();
+		clampScroll();
+		changed();
+	}
+
+	void App::listen(int64_t now, bool save)
+	{
+		if (isLive || !logging || seeking() || (state != State::Playing && state != State::Paused)) return;
+		if (!goodSince || now - goodSince < 2000) return;		// the clock is not sure right after a start
+		const Heard* h = library.find(current.id);
+		if ((!h || h->done) && heardFor < Library::Started) return;
+		bool wasDone = h && h->done;
+		library.heard(current, position(), length(), time(nullptr));
+		if (save || now - savedAt >= 15000 || wasDone) { savedAt = now; library.savePlace(); }
+	}
+
+	void App::finish() { listen(lastTick, true); }
+
+	void App::goOn(int64_t now) { if (const Heard* h = library.unfinished()) playSet(h->set, now); }
+
+	double App::menuPlace() const
+	{
+		if (!isLive && current.id == menuSet.id && active()) return position();
+		const Heard* h = library.find(menuSet.id);
+		return h && !h->done ? h->pos : 0;
+	}
+
+	std::vector<App::Act> App::menuActs() const
+	{
+		std::vector<Act> r{Act::StarSet};
+		if (!menuSet.showKey.empty()) r.push_back(Act::StarShow);
+		if (menuPlace() >= 1 && !menuSet.url.empty()) r.push_back(Act::FromStart);
+		if (!inPlayer && tab == Tab::Mine && !mine && !picked[3]) { r.push_back(Act::Remove); r.push_back(Act::Clear); }
+		return r;
+	}
+
+	void App::openMenu(const Set& s)
+	{
+		menuSet = s;
+		menuCursor = 0;
+		menu = true;
+		askClear = false;
+		fling = 0;
+		changed();
+	}
+
+	void App::act(Act a, int64_t now)
+	{
+		bool on = !isLive && active() && current.id == menuSet.id;
+		if (a == Act::Clear) { askClear = true; changed(); return; }
+		menu = a == Act::StarSet || a == Act::StarShow;		// stays, to show which star it was
+		if (a == Act::StarSet) library.toggle(menuSet);
+		else if (a == Act::StarShow) library.toggle(Kind::Show, {menuSet.show, menuSet.showKey, "", 0});
+		else if (a == Act::Remove) { library.remove(menuSet.id); if (current.id == menuSet.id) logging = false; }
+		else if (on) { seekTo(0, now, 0); openPlayer(); }
+		else playSet(menuSet, now, true);
+		refreshMine();
+		changed();
+	}
+
+	void App::menuButton(Btn b, int64_t now)
+	{
+		if (askClear)
+		{
+			if (b == Btn::X) { library.clear(); logging = false; menu = askClear = false; refreshMine(); }
+			else if (b == Btn::A || b == Btn::B) menu = askClear = false;
+			return;
+		}
+		auto acts = menuActs();
+		int n = (int)acts.size();
+		menuCursor = std::min(menuCursor, n - 1);
+		if (b == Btn::Up) menuCursor = std::max(0, menuCursor - 1);
+		else if (b == Btn::Down) menuCursor = std::min(n - 1, menuCursor + 1);
+		else if (b == Btn::A) act(acts[menuCursor], now);
+		else if (b == Btn::B) menu = false;
+	}
+
+	void App::menuTouch(int x, int y, int64_t now)
+	{
+		if (askClear)
+		{
+			if (lay::yes.has(x, y)) menuButton(Btn::X, now);
+			else if (lay::no.has(x, y)) menuButton(Btn::B, now);
+			return;
+		}
+		auto acts = menuActs();
+		int i = (y - lay::list.y) / lay::RowH;
+		if (y < 48 && x < 320) menu = false;
+		else if (lay::list.has(x, y) && i < (int)acts.size()) { menuCursor = i; act(acts[i], now); }
+	}
+
+	void App::starPage()
+	{
+		const SetList* l = setList();
+		if (l && (l->kind == Kind::Show || l->kind == Kind::Artist)) library.toggle(l->kind, l->from);
+		changed();
+	}
+
+	bool App::canHold() const
+	{
+		if (askQuit || menu || slotOpen || sound.page() != Sound::Page::Shut) return false;
+		if (inPlayer) return true;
+		return tab != Tab::Live && tab != Tab::Calendar && rowCount() > 0;
+	}
+
+	void App::hold(int64_t now)
+	{
+		if (!canHold()) return;
+		if (inPlayer) { openMenu(current); return; }
+		if (inNames())
+		{
+			const NameList& l = nameList();
+			if (l.cursor < (int)l.names.size()) library.toggle(kindOfNames(), Name(l.names[l.cursor]));
+			refreshMine();
+			changed();
+			return;
+		}
+		SetList* l = setList();
+		if (!l || l->cursor >= (int)l->sets.size()) return;
+		if (gone(l->cursor)) activate(now);
+		else openMenu(l->sets[l->cursor]);
+	}
+
 	// ---- all lists
 
 	Rows* App::rows()
@@ -302,7 +489,14 @@ namespace ba
 	{
 		Rows* r = rows();
 		int n = rowCount();
-		if (inNames())
+		if (r && r->cursor < n && gone(r->cursor))		// put it back
+		{
+			if (!mine) { library.putBack(mineSets[0].sets[r->cursor].id); if (mineSets[0].sets[r->cursor].id == current.id) logging = true; }
+			else if (mine == 1) library.toggle(Set(mineSets[1].sets[r->cursor]));
+			else library.toggle(kindOfNames(), Name(nameList().names[r->cursor]));
+			refreshMine();
+		}
+		else if (inNames())
 		{
 			NameList& l = nameList();
 			if (l.cursor < n) choose(which(), l.names[l.cursor]);
@@ -358,7 +552,10 @@ namespace ba
 		if (t == Tab::Search) { before = tab; if (query.empty()) typing = true; }
 		tab = t;
 		fling = 0;
-		if (inNames() && t != Tab::Search) loadNames(which());
+		library.tidy();
+		refreshMine();
+		if (t == Tab::Mine) { mine = 0; picked[3] = false; clampScroll(); }		// the log is always one press away
+		if (inNames() && t != Tab::Search && t != Tab::Mine) loadNames(which());
 		if (t == Tab::Calendar) showDay(today(time(nullptr)), time(nullptr));
 		changed();
 	}
@@ -380,6 +577,7 @@ namespace ba
 
 	void App::playLive(int64_t now)
 	{
+		listen(now, true);
 		isLive = true;
 		retries = 0;
 		target = -1;
@@ -387,22 +585,29 @@ namespace ba
 		connect(0, now, false);
 	}
 
-	void App::playSet(const Set& s, int64_t now)
+	void App::playSet(Set s, int64_t now, bool fromStart)		// a copy: s may be in a list that changes here
 	{
 		if (s.url.empty()) return;
 		if (!isLive && active() && current.id == s.id) { openPlayer(); return; }	// already on: just go to it
+		listen(now, true);
+		double at = fromStart ? 0 : library.resumeAt(s.id);
+		const Heard* h = library.find(s.id);
 		isLive = false;
+		logging = true;
+		heardFor = 0;
+		noteAt = at > 0 && h ? h->pos : 0;
+		noteUntil = noteAt > 0 ? now + 60000 : 0;		// until it plays, and then a few seconds
 		current = s;
 		retries = 0;
 		target = -1;
 		trackScroll = 0;
 		shownTrack = -2;
 		sound.again();
-		connect(0, now, false);
+		connect(at, now, false);
 		openPlayer();
 	}
 
-	void App::openPlayer() { inPlayer = true; shownTrack = -2; trackTouched = -100000; changed(); }
+	void App::openPlayer() { library.tidy(); refreshMine(); inPlayer = true; shownTrack = -2; trackTouched = -100000; changed(); }
 
 	void App::stop()
 	{
@@ -418,6 +623,7 @@ namespace ba
 		switch (state)
 		{
 		case State::Playing:
+			listen(now, true);
 			player.pause(true);
 			state = State::Paused;
 			pausedAt = now;
@@ -441,6 +647,7 @@ namespace ba
 		{
 			player.close();
 			state = State::Ended;
+			if (logging) library.finished(current.id);
 			resumeAt = 0;
 			target = -1;
 			changed();
@@ -527,8 +734,10 @@ namespace ba
 	void App::suspend(int64_t now)
 	{
 		sound.again();		// it was lost only because of the sleep
+		holdAt = touchAt = 0;
 		if (isLive) { if (active()) stop(); return; }
 		if (!active()) return;
+		listen(now, true);
 		resumeAt = position();
 		stop();			// the connection does not survive the sleep; Play goes on from here
 		(void)now;
@@ -538,7 +747,23 @@ namespace ba
 
 	void App::tick(int64_t now)
 	{
+		if (state == State::Playing && !isLive) heardFor += std::min<int64_t>(1000, std::max<int64_t>(0, now - lastTick)) / 1000.0;
 		lastTick = now;
+		if (holdAt && now - holdAt >= HoldMs) { holdAt = 0; hold(now); }
+		if (touchAt && drag == Drag::Press && now - touchAt >= HoldMs)
+		{
+			// A finger held on a row, or on the name of the set that plays
+			touchAt = 0;
+			int i = rows() && !inPlayer && lay::list.has(downX, downY) ? (int)((downY - lay::list.y + rows()->scroll) / lay::RowH) : -1;
+			if (canHold() && (inPlayer ? lay::setTitle.has(downX, downY) : i >= 0 && i < rowCount()))
+			{
+				if (!inPlayer) rows()->cursor = i;
+				drag = Drag::None;
+				hold(now);
+			}
+		}
+		refreshMine();
+		if (noteUntil && now >= noteUntil) { noteUntil = 0; changed(); }
 		if (sound.tick(now)) changed();
 		if (player.waiting() != waited) { waited = !waited; changed(); }
 		SiteAnswer a;
@@ -566,7 +791,7 @@ namespace ba
 		while (player.poll(e))
 		{
 			if (e.req != req) continue;
-			if (e.type == PlayerEvent::Started) { state = State::Playing; opened = now; goodSince = now; target = seekAt ? target : -1; changed(); }
+			if (e.type == PlayerEvent::Started) { state = State::Playing; opened = now; goodSince = now; if (noteUntil > now + 6000) noteUntil = now + 6000; target = seekAt ? target : -1; changed(); }
 			else { fail(e.err, now); break; }
 		}
 		if (state == State::Connecting && now - opened > FirstPicture) fail(Err::Timeout, now);
@@ -603,7 +828,7 @@ namespace ba
 		if (inPlayer && !current.tracks.empty() && now - trackTouched > 8000) followTrack();
 
 		int64_t second = isLive ? time(nullptr) / 60 : (int64_t)position();
-		if (second != lastSecond) { lastSecond = second; changed(); }
+		if (second != lastSecond) { lastSecond = second; listen(now, false); changed(); }
 	}
 
 	// ---- the visuals
@@ -633,6 +858,20 @@ namespace ba
 
 	void App::button(Btn b, int64_t now, bool repeat)
 	{
+		holdAt = 0;
+		if (b == Btn::A && !repeat && canHold()) { holdAt = now; return; }
+		press(b, now, repeat);
+	}
+
+	void App::release(Btn b, int64_t now)
+	{
+		if (b != Btn::A || !holdAt) return;
+		holdAt = 0;
+		press(b, now, false);
+	}
+
+	void App::press(Btn b, int64_t now, bool repeat)
+	{
 		if (b == Btn::Home)		// from anywhere; once more to stay
 		{
 			if (repeat) return;
@@ -654,6 +893,13 @@ namespace ba
 		{
 			if (b == Btn::Start) { if (!repeat) toggle(now); }
 			else sound.button(b, now, repeat);
+			changed();
+			return;
+		}
+		if (menu)
+		{
+			if (b == Btn::Start) { if (!repeat) toggle(now); }
+			else if (!repeat || b == Btn::Up || b == Btn::Down) menuButton(b, now);
 			changed();
 			return;
 		}
@@ -684,6 +930,7 @@ namespace ba
 		if (tab == Tab::Search && typing && b != Btn::L && b != Btn::R && b != Btn::Select) { searchButton(b, now, repeat); return; }
 		if (repeat && b != Btn::Up && b != Btn::Down && b != Btn::Left && b != Btn::Right) return;
 		if (b == Btn::Select && !isLive) { slotOpen = false; openPlayer(); return; }
+		if (b == Btn::Select) { if (waiting()) { slotOpen = false; goOn(now); } return; }
 		if (slotOpen)
 		{
 			int64_t clock = time(nullptr);
@@ -704,6 +951,7 @@ namespace ba
 		if (b == Btn::B)
 		{
 			if (tab == Tab::Search) { if (picked[2]) picked[2] = false; else typing = true; fling = 0; }
+			else if (tab == Tab::Mine) { if (picked[3]) picked[3] = false; else askQuit = true; fling = 0; clampScroll(); }
 			else if (setList() && tab != Tab::Sets) { picked[which()] = false; fling = 0; if (names[which()].names.empty()) loadNames(which()); }
 			else askQuit = true;
 			changed();
@@ -723,6 +971,7 @@ namespace ba
 			int d = b == Btn::Left ? -1 : 1;
 			if (tab == Tab::Calendar) moveDay(d);
 			else if (tab == Tab::Search && !picked[2]) setScope(scope + d);
+			else if (tab == Tab::Mine && !picked[3]) setMine(mine + d);
 			else if (inNames() && rowCount())
 			{
 				// To the first name of this letter, or of the letter before; or of the next one
@@ -734,7 +983,7 @@ namespace ba
 			else moveCursor(5 * d);
 			break;
 		}
-		case Btn::Y: if (SetList* l = setList(); l && l->kind != Kind::Search) { l->newest = !l->newest; loadMore(*l, true); } break;
+		case Btn::Y: if (SetList* l = setList(); l && l->kind != Kind::Search && l->kind != Kind::Mine) { l->newest = !l->newest; loadMore(*l, true); } break;
 		case Btn::A: activate(now); break;
 		default: break;
 		}
@@ -754,9 +1003,11 @@ namespace ba
 		if (t == Touch::Down)
 		{
 			downX = x; downY = lastY = y;
-			moveAt = now;
+			moveAt = touchAt = now;
+			holdAt = 0;
 			fling = 0;
 			drag = Drag::Press;
+			if (menu) return;
 			if (inPlayer && !askQuit && lay::barTouch.has(x, y) && length() > 0) drag = Drag::Bar;
 			if (!inPlayer && !askQuit && tab == Tab::Search && typing && lay::keys.has(x, y))
 			{
@@ -768,7 +1019,7 @@ namespace ba
 				changed();
 				return;
 			}
-			if (!inPlayer && !askQuit && tab != Tab::Search && inNames() && rowCount() && lay::list.has(x, y) && x >= 640 - lay::IndexW) drag = Drag::Letters;
+			if (!inPlayer && !askQuit && tab != Tab::Search && tab != Tab::Mine && inNames() && rowCount() && lay::list.has(x, y) && x >= 640 - lay::IndexW) drag = Drag::Letters;
 		}
 		if (drag == Drag::Bar)
 		{
@@ -785,6 +1036,8 @@ namespace ba
 		}
 		if (t == Touch::Move && drag != Drag::None)
 		{
+			if (std::abs(x - downX) > 10 || std::abs(y - downY) > 10) touchAt = 0;
+			if (menu) return;
 			if (drag == Drag::Press && std::abs(y - downY) > 10 && !askQuit)
 			{
 				if (inPlayer && lay::tracks.has(downX, downY)) drag = Drag::Tracks;
@@ -803,6 +1056,7 @@ namespace ba
 			return;
 		}
 		if (t != Touch::Up) return;
+		touchAt = 0;
 		Drag was = drag;
 		drag = Drag::None;
 		flingAt = now;
@@ -817,10 +1071,12 @@ namespace ba
 			changed();
 			return;
 		}
+		if (menu) { menuTouch(x, y, now); changed(); return; }
 		if (int i = visualAt(x, y); i >= 0) { visualKey(i); return; }
 		if (inPlayer)
 		{
 			if (lay::back.has(x, y)) button(Btn::B, now);
+			else if (lay::setStar.has(x, y)) { library.toggle(current); changed(); }
 			else if (hasSoundKey() && lay::setSound.has(x, y)) button(Btn::X, now);
 			else if (lay::play.has(x, y)) toggle(now);
 			else if (lay::rew.has(x, y)) seekBy(-30, now);
@@ -836,7 +1092,7 @@ namespace ba
 		{
 			slotOpen = false;
 			if (tab == (Tab)i && tab == Tab::Search) { typing = true; picked[2] = false; }
-			else if (tab == (Tab)i && setList() && i != (int)Tab::Sets) button(Btn::B, now);	// again on Shows or Artists: back to the names
+			else if (tab == (Tab)i && setList() && i != (int)Tab::Sets && (tab != Tab::Mine || picked[3])) button(Btn::B, now);	// again on Shows or Artists: back to the names
 			setTab((Tab)i);
 			changed();
 			return;
@@ -851,6 +1107,9 @@ namespace ba
 			}
 			if (lay::words.has(x, y)) { typing = true; changed(); return; }
 		}
+		if (tab == Tab::Live && waiting() && lay::mini.has(x, y)) { goOn(now); return; }
+		if (tab == Tab::Mine && !picked[3])
+			for (int i = 0; i < 4; i++) if (lay::mine[i].has(x, y)) { setMine(i); return; }
 		if (!isLive || tab != Tab::Live)
 		{
 			if (lay::miniKey.has(x, y)) { toggle(now); return; }
@@ -858,14 +1117,15 @@ namespace ba
 		}
 		if (slotOpen) { if (lay::headBack.has(x, y)) button(Btn::B, now); return; }
 		if (tab == Tab::Live && hasSoundKey() && lay::liveSound.has(x, y)) { button(Btn::X, now); return; }
-		if (tab == Tab::Live) { if (lay::livePlay.has(x, y)) button(Btn::A, now); return; }
+		if (tab == Tab::Live) { if (lay::livePlay.has(x, y)) press(Btn::A, now, false); return; }
 		if (tab == Tab::Calendar)
 		{
 			if (lay::dayBack.has(x, y)) { moveDay(-1); return; }
 			if (lay::dayOn.has(x, y)) { moveDay(1); return; }
 		}
-		else if (setList() && setList() != &found)
+		else if (setList() && setList()->kind != Kind::Search && setList()->kind != Kind::Mine)
 		{
+			if (tab != Tab::Sets && lay::star.has(x, y)) { starPage(); return; }
 			if (lay::order.has(x, y)) { button(Btn::Y, now); return; }
 			if (tab != Tab::Sets && lay::headBack.has(x, y)) { button(Btn::B, now); return; }
 		}

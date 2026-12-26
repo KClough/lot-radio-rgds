@@ -133,7 +133,8 @@ int main(int argc, char** argv)
 		std::unique_ptr<IOutputs> outputs = makeOutputs(speaker, sender && *sender ? sender : assets + "/../bin/cliairplay");
 		std::unique_ptr<IBluetooth> blue = makeBluetooth(speaker);
 		Sound sound(*outputs, data + "/sound.json", blue.get());
-		App app(*player, site, sound);
+		Library library(data);
+		App app(*player, site, sound, library);
 		VisualShow visuals(top, app, *player, speaker, assets + "/presets", data);
 		auto ticks = [] { return (int64_t)SDL_GetTicks64(); };
 
@@ -192,7 +193,11 @@ int main(int argc, char** argv)
 					held = arrow || (typing && b == Btn::B) ? b : Btn::None;
 					repeatAt = now + 380;
 				}
-				else if (b != Btn::None && b == held) held = Btn::None;
+				else if (b != Btn::None)
+				{
+					if (b == held) held = Btn::None;
+					app.release(b, now);
+				}
 				TouchEvent t;
 				if (plat.touch(e, t)) app.touch(t.type, t.x, t.y, now);
 			}
@@ -238,6 +243,7 @@ int main(int argc, char** argv)
 					const NameList& n = std::as_const(app).nameList();
 					printf("%lld state %s live=%d tab=%d ask=%d inPlayer=%d cursor=%d sets=%d/%d pos=%.1f len=%.1f title=\"%s\" track=%d pic=%dx%d frames=%lld slow=%lld worst=%lld cpu=%ld slots=%d query=\"%s\" typing=%d scope=%d hits=%d/%d/%d visuals=%d full=%d shown=%d sound-only=%d moves=%lld err=%s\n", (long long)now, stateName(app.state), app.isLive, (int)app.tab, app.askQuit, app.inPlayer, l ? l->cursor : n.cursor, l ? (int)l->sets.size() : (int)n.names.size(), l ? l->total : n.total,
 						app.position(), app.length(), app.nowTitle(time(nullptr)).c_str(), app.isLive ? -1 : app.trackAt(app.position()), p ? p->w : 0, p ? p->h : 0, (long long)frames, (long long)slow, (long long)worst, cpuMs(), (int)app.live.slots.size(), app.query.c_str(), app.typing, app.scope, app.found.total, app.hits[0].total, app.hits[1].total, app.visuals, app.visualFull, visuals.showing(), player->soundOnly(), (long long)moves, errText(app.playErr));
+					printf("  mine=%d menu=%d/%d clear=%d gone=%d picked=%d recent=%d/%d stars=%d/%d/%d waiting=\"%s\"\n", app.mine, app.menu, app.menuCursor, app.askClear, app.gone(l ? l->cursor : n.cursor), app.picked[3], app.mineSets[0].total, (int)library.recent.size(), app.mineSets[1].total, app.mineNames[0].total, app.mineNames[1].total, app.waiting() ? app.waiting()->set.title.c_str() : "");
 					if (sound.usable()) printf("  sound page=%d out=\"%s\" chosen=\"%s\" casting=%d waiting=%d volume=%d speakers=%d blue=%d lag=%.3f note=\"%s\" text=\"%s\"\n", (int)sound.page(), sound.name().c_str(), sound.airplay() ? sound.speaker().name.c_str() : "", outputs->casting(), player->waiting(), sound.volume(), (int)sound.receivers().size(), (int)sound.bluetooth().devices.size(), speaker->lag(), sound.notice().c_str(), app.stateText().c_str());
 					worst = 0;
 				}
@@ -285,6 +291,7 @@ int main(int argc, char** argv)
 			worst = std::max(worst, took);
 			waitMs = std::min(app.state == State::Playing ? frameWait : 16, plat.device() ? 12 : 16);
 		}
+		app.finish();
 		site.close();
 		player->close();
 		player.reset();

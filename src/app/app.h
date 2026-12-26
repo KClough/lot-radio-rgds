@@ -2,6 +2,7 @@
 #pragma once
 #include "core/input.h"
 #include "core/layout.h"
+#include "core/library.h"
 #include "core/lot.h"
 #include "core/sound.h"
 #include "player/player.h"
@@ -9,23 +10,23 @@
 
 namespace ba
 {
-	enum class Tab { Live, Sets, Shows, Artists, Calendar, Search };
-	constexpr int Tabs = 6;
+	enum class Tab { Mine, Live, Sets, Shows, Artists, Calendar, Search };
+	constexpr int Tabs = 7;
 	enum class State { Stopped, Connecting, Playing, Paused, Waiting, Failed, Ended };
 
 	// Bottom screen, used for drawing and for touches
 	namespace lay
 	{
 		constexpr int RowH = 60, TrackH = 34, IndexW = 36;
-		constexpr Rect tab[Tabs] = {{0, 0, 88, 48}, {88, 0, 88, 48}, {176, 0, 99, 48}, {275, 0, 122, 48}, {397, 0, 133, 48}, {530, 0, 110, 48}};
-		constexpr Rect head{0, 48, 640, 34}, order{420, 48, 220, 34}, headBack{0, 48, 420, 34}, dayBack{0, 48, 200, 34}, dayOn{440, 48, 200, 34};
+		constexpr Rect tab[Tabs] = {{0, 0, 54, 48}, {54, 0, 88, 48}, {142, 0, 88, 48}, {230, 0, 99, 48}, {329, 0, 122, 48}, {451, 0, 133, 48}, {584, 0, 56, 48}};
+		constexpr Rect head{0, 48, 640, 34}, order{484, 48, 156, 34}, star{420, 48, 64, 34}, mine[4] = {{0, 48, 160, 34}, {160, 48, 160, 34}, {320, 48, 160, 34}, {480, 48, 160, 34}}, headBack{0, 48, 420, 34}, dayBack{0, 48, 200, 34}, dayOn{440, 48, 200, 34};
 		constexpr Rect list{0, 82, 640, 300}, mini{0, 382, 640, 62}, miniKey{568, 386, 60, 54}, hints{0, 446, 640, 34};
 		// Search: what is looked for, the words, and the keys. Columns are half a key wide
 		constexpr Rect scope[3] = {{240, 48, 130, 34}, {370, 48, 125, 34}, {495, 48, 145, 34}}, words{0, 48, 240, 34};
 		constexpr Rect field{12, 88, 616, 46}, wipe{572, 88, 56, 46}, keys{4, 142, 632, 300};
 		constexpr int KeyRows = 5, KeyCols = 20, KeyH = 60;
 		constexpr Rect livePlay{220, 212, 200, 64};
-		constexpr Rect back{0, 0, 130, 48}, bar{28, 136, 584, 8}, barTouch{8, 112, 624, 48};
+		constexpr Rect back{0, 0, 130, 48}, setStar{140, 4, 64, 40}, setTitle{0, 48, 640, 60}, bar{28, 136, 584, 8}, barTouch{8, 112, 624, 48};
 		constexpr Rect rew{112, 176, 110, 56}, play{265, 176, 110, 56}, fwd{418, 176, 110, 56};
 		constexpr Rect tracks{0, 250, 640, 192};
 		// The visuals: on or off, the next one, the size
@@ -41,6 +42,7 @@ namespace ba
 	{
 		Kind kind = Kind::All;
 		std::string key, title;		// the show or artist
+		Name from;					// the same, as it was in the list of names
 		std::vector<Set> sets;
 		int total = 0, tag = 0;
 		bool newest = true, loading = false, asked = false;
@@ -59,25 +61,38 @@ namespace ba
 	class App
 	{
 	public:
-		App(Player& p, Site& s, Sound& o) : sound(o), player(p), site(s) {}
+		App(Player& p, Site& s, Sound& o, Library& l) : sound(o), library(l), player(p), site(s) {}
 		void start(int64_t now);
 		void tick(int64_t now);
 		void button(Btn b, int64_t now, bool repeat = false);
+		void release(Btn b, int64_t now);	// A acts when it is let go, where holding it does something else
 		void touch(Touch t, int x, int y, int64_t now);
+		void finish();					// before the app closes
 		void media(MediaKey k, int64_t now);
 		void suspend(int64_t now);		// lid closed or the handheld slept
 
 		// For drawing
 		Sound& sound;					// where the sound goes, and its pages
+		Library& library;
 		Tab tab = Tab::Live;
 		bool inPlayer = false, askQuit = false, quit = false, fill = false;
-		SetList all, chosen[3];			// chosen: the sets of the show or artist that was picked, in Shows, Artists and Search
+		SetList all, chosen[4];			// chosen: the sets of the show or artist that was picked, in Shows, Artists, Search and Mine
 		NameList names[2];				// shows, artists
-		bool picked[3] = {};			// the list of sets is on, not the names
+		bool picked[4] = {};			// the list of sets is on, not the names
 		bool typing = true;				// Search: the keyboard is on, not the results
 		std::string query;
 		int scope = 0;					// Search: sets, shows or artists
 		SetList found;
+		int mine = 0;					// Mine: what was heard, or the favorite sets, shows or artists
+		SetList mineSets[2];
+		NameList mineNames[2];
+		// The page behind a held A: what can be done with a set
+		enum class Act { StarSet, StarShow, FromStart, Remove, Clear };
+		bool menu = false, askClear = false;
+		int menuCursor = 0;
+		Set menuSet;
+		std::vector<Act> menuActs() const;
+		double menuPlace() const;		// how far it was heard, 0 when that does not matter
 		NameList hits[2];				// shows, artists
 		int keyRow = 2, keyCol = 1;
 		Rows calendar;
@@ -100,18 +115,24 @@ namespace ba
 		bool active() const { return state == State::Connecting || state == State::Playing || state == State::Paused || state == State::Waiting; }
 		bool showVisuals() const { return visuals && visualsOk; }
 		const char* fillText() const { return showVisuals() ? visualFull ? "Smaller" : "Fill screen" : fill ? "Whole picture" : "Fill screen"; }
+		const char* fillShort() const { return (showVisuals() ? visualFull : fill) ? "Small" : "Fill"; }
 		double position() const;		// where the bar stands: the target while seeking
 		double length() const;
 		bool seeking() const { return target >= 0; }
 		int trackAt(double pos) const;	// -1 before the first
 		const Slot* onAir(int64_t clock) const;
 		std::string nowTitle(int64_t clock) const;
-		int which() const { return tab == Tab::Search ? 2 : tab == Tab::Artists; }		// for names, chosen and picked
-		bool inNames() const { return tab == Tab::Search ? !typing && scope && !picked[2] : (tab == Tab::Shows || tab == Tab::Artists) && !picked[which()]; }
-		const NameList& nameList() const { return tab == Tab::Search ? hits[scope == 2] : names[tab == Tab::Artists]; }
+		int which() const { return tab == Tab::Mine ? 3 : tab == Tab::Search ? 2 : tab == Tab::Artists; }		// for names, chosen and picked
+		bool inNames() const { return tab == Tab::Mine ? mine >= 2 && !picked[3] : tab == Tab::Search ? !typing && scope && !picked[2] : (tab == Tab::Shows || tab == Tab::Artists) && !picked[which()]; }
+		const NameList& nameList() const { return tab == Tab::Mine ? mineNames[mine == 3] : tab == Tab::Search ? hits[scope == 2] : names[tab == Tab::Artists]; }
 		static int keyAt(int row, int col);	// the character, or one of the keys below
 		enum { KeySpace = ' ', KeyDelete = 8, KeyGo = 13 };
-		const SetList* setList() const { return tab == Tab::Sets ? &all : tab == Tab::Search && (typing || (scope && !picked[2])) ? nullptr : tab == Tab::Search && !picked[2] ? &found : (tab == Tab::Shows || tab == Tab::Artists || tab == Tab::Search) && picked[which()] ? &chosen[which()] : nullptr; }
+		const SetList* setList() const;
+		bool gone(int row) const;		// Mine: taken away, but it can still be put back
+		Kind kindOfNames() const { return tab == Tab::Artists || (tab == Tab::Search && scope == 2) || (tab == Tab::Mine && mine == 3) ? Kind::Artist : Kind::Show; }
+		const Heard* waiting() const { return isLive ? library.unfinished() : nullptr; }	// the set to go on with after Live
+		bool continued() const { return lastTick < noteUntil; }
+		double startedAt() const { return noteAt; }
 		std::vector<const Slot*> daySlots() const;
 		std::string today(int64_t clock) const;		// in New York
 		std::string stateText() const;	// empty while playing
@@ -119,6 +140,18 @@ namespace ba
 
 	private:
 		void changed() { revision++; }
+		void press(Btn b, int64_t now, bool repeat);
+		bool canHold() const;
+		void hold(int64_t now);
+		void openMenu(const Set& s);
+		void act(Act a, int64_t now);
+		void menuButton(Btn b, int64_t now);
+		void menuTouch(int x, int y, int64_t now);
+		void starPage();				// the show or artist whose sets are listed
+		void refreshMine();
+		void setMine(int m);
+		void listen(int64_t now, bool save);	// notes how far the set was heard
+		void goOn(int64_t now);			// with the last unfinished set
 		SetList* setList() { return const_cast<SetList*>(((const App*)this)->setList()); }
 		NameList& nameList() { return const_cast<NameList&>(((const App*)this)->nameList()); }
 		void visualKey(int i);			// 0 visuals or video, 1 the next one, 2 the size
@@ -143,7 +176,7 @@ namespace ba
 		bool answerNames(SiteAnswer& a);
 		void askLive(int64_t now);
 		void playLive(int64_t now);
-		void playSet(const Set& s, int64_t now);
+		void playSet(Set s, int64_t now, bool fromStart = false);
 		void connect(double at, int64_t now, bool keepPicture);
 		void stop();
 		void toggle(int64_t now);
@@ -163,6 +196,11 @@ namespace ba
 		int lastTag = 0, retries = 0, shownTrack = -2;
 		double target = -1, resumeAt = 0;		// target: a seek not carried out yet, or not on screen yet
 		int64_t seekAt = 0, opened = 0, lastTick = 0, retryAt = 0, goodSince = 0, pausedAt = 0, liveAsked = -1000000, lastSecond = -1;
+		int64_t holdAt = 0, touchAt = 0;		// since when A or a finger is down, 0: not
+		double heardFor = 0, noteAt = 0;		// heardFor: seconds this set has played since it was opened
+		int64_t noteUntil = 0, savedAt = 0, heardAt = 0;
+		bool logging = false;					// off after the set that plays was removed from Recent
+		unsigned mineSeen = 0;
 		int64_t trackTouched = -100000, searchAt = 0;	// searchAt: when to look for the words typed so far
 		std::string searched;
 		bool mediaStopped = false;	// by the Bluetooth device's own button

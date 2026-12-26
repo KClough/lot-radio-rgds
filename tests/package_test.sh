@@ -12,7 +12,7 @@ chmod +x $A/bin/*
 mkdir "$T/home" "$T/sdl"; ln -s "$ROOT/.deps/aarch64/lib/libSDL2-2.0.so.0" "$T/sdl/"		# the handheld has its own SDL2
 export LD_LIBRARY_PATH=$A/lib:$T/sdl SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy LOT_RADIO_ASSETS=$A/share LOT_RADIO_SENDER=$A/bin/cliairplay
 timeout 60 $A/bin/lot-radio --dir "$T/home" --size 1024x768 --shots "$T/home" --script 'wait:800,state,R,R,R,R,R,wait:300,tap:67:292,state,shot:search,home,state,home,X,wait:200,state' | tee "$T/log"
-grep -q 'tab=0 ask=0' "$T/log"; grep -q 'tab=5 .*query="a"' "$T/log"; grep -q 'tab=5 ask=1' "$T/log"
+grep -q 'tab=1 ask=0' "$T/log"; grep -q 'tab=6 .*query="a"' "$T/log"; grep -q 'tab=6 ask=1' "$T/log"
 [ -s "$T/home/search-bottom.bmp" ]
 # It starts at all, so nothing it needs is missing
 S=0; timeout 10 $A/bin/cliairplay --help > "$T/sender" 2>&1 || S=$?

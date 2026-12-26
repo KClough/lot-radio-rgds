@@ -420,7 +420,7 @@ namespace ba
 			static const char* const* const shapes[] = {
 				art::play, art::back, art::stop, art::menu, art::down, art::up, art::starOn, art::starOff,
 				art::arrowL, art::arrowR, art::check, art::erase, art::moon, art::dot, art::wifi3, art::wifi2,
-				art::wifi1, art::battery, art::bolt
+				art::wifi1, art::battery, art::bolt, nullptr, art::glass		// nullptr: the circle for round corners
 			};
 			auto it = images.find("modern");
 			auto pos = std::find(std::begin(shapes), std::end(shapes), rows);

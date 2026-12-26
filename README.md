@@ -6,6 +6,10 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 - **Sets:** the whole archive, newest or oldest first. Pause, jump by 30 seconds, drag the bar, or go from track to track.
 - **Shows, Artists:** the names from A to Z, and the sets of each. Drag along the letters at the side to get far quickly.
 - **Search:** sets, shows and artists, with a keyboard on the bottom screen for touch or buttons. X opens it from any list. The numbers next to Sets, Shows and Artists appear while typing.
+- **Star tab:** what you heard and your favorites, to the left of Live.
+  - **Recent:** the last 100 sets you played for 30 seconds or more, with the time left. Each set goes on where you left it, also after Live or a restart. On Live, the bar at the bottom holds the last unfinished set.
+  - **Favorites:** sets, shows and artists. Hold A, or a finger, on one in a list; or tap the star in a set and on the page of a show or artist.
+  - **Removing:** hold A on a set in Recent. A removed row can be put back until you leave the list. Clearing all asks first.
 - **Visuals:** MilkDrop visuals that move with the music instead of the video, for Live and for sets. A new one comes every 25 seconds. Only the sound is fetched while they are on, which saves data and battery; when the video is turned on again the sound goes on, and the picture follows after a few seconds. The choice is remembered.
 - **Sound output:** this device, an AirPlay speaker on the same Wi-Fi, or Bluetooth. X on the Live tab or in a set opens the choice. Left, Right or the volume buttons set the volume of the speaker or headphones.
   - **AirPlay:** the choice is kept. The picture waits for the speaker, so sound and picture start about three seconds after Play. The volume is the speaker's own, up to 100%. Speakers that ask for a code, such as Apple TV, do not work.
@@ -15,9 +19,10 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 | Button | Lists | A set |
 | --- | --- | --- |
 | A | Open or play (Live: play or stop) | Pause, play |
+| Hold A | A set: favorite, play from the start, remove from Recent. A show or artist: favorite | The same page |
 | B | Back, or close (asks first) | Back to the list |
 | Up, Down | Move | Scroll the tracks |
-| Left, Right | Sets: move five. Names: letter. Calendar: day | 30 seconds back, on |
+| Left, Right | Sets: move five. Names: letter. Calendar: day. Star tab, results: kind | 30 seconds back, on |
 | L, R | Previous, next tab | Previous, next track (5 minutes without a track list) |
 | Y | Sets: order. Live: fill the screen | Fill the screen |
 | L2 | Visuals or video, while something plays | The same |
@@ -25,13 +30,13 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 | X | Lists: search. Live: sound output | Sound output |
 | Start | Pause or play what is on | Pause, play |
 | Home | Close the app (asks first; Home again to stay) | The same |
-| Select | Go to the set that is on | Back to the list |
+| Select | Go to the set that is on. While Live is on: continue the last unfinished set | Back to the list |
 
 Everything also works by touch. The accent color is the one picked in BananaOS (Settings, or its theme), read when the app starts. The log is `banana/lotradio/log.txt` on the card.
 
 The site has no public API: the app sends the same requests as its pages (see `src/core/lot.h`). A redesign of the site can stop the archive from loading.
 
-Not in this version: favorites and accounts. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
+Favorites and places are kept on the card, in `banana/lotradio/library.json` and `place.json`. Accounts are not supported. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
 
 ## Install
 

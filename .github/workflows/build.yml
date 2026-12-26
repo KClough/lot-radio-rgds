@@ -36,6 +36,8 @@ jobs:
           docker/run.sh scripts/build-sender.sh
       - name: Build the app and run its tests
         run: docker/run.sh
+      - name: Test Bluetooth against a stand-in, and the visuals without a GPU
+        run: DOCKER_ARGS="--network none --init" docker/run.sh scripts/test-app.sh
       - name: Package
         run: docker/run.sh scripts/package.sh
       - name: Start the packaged app without a network

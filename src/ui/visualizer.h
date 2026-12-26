@@ -25,8 +25,10 @@ namespace ba
 		Visualizer(const Visualizer&) = delete;
 		Visualizer& operator=(const Visualizer&) = delete;
 
-		bool ok() const { return thread.joinable() && !broken; }	// false: no OpenGL ES 3, no presets or projectM failed, so the video is shown
-		void run(bool on, bool full);
+		bool ok() const { return !broken; }	// false: no OpenGL ES 3, no usable presets or projectM failed, so the video is shown
+		void run(bool on, bool full);		// the first time, it makes the context and the textures
+		void release();						// gives them back, so that nothing of it is on the GPU while the video plays
+		void presented();					// call it after a picture was shown
 		void next() { skip = true; }
 		bool fresh();						// true once for each new picture
 		bool has() { std::lock_guard<std::mutex> l(m); return ready >= 0 || shown >= 0; }	// there is a picture to show, maybe an old one
@@ -34,8 +36,10 @@ namespace ba
 
 	private:
 		static constexpr int Buffers = 3;
+		bool start();
 		void work();
 
+		SDL_Renderer* top;
 		std::shared_ptr<Speaker> speaker;
 		std::vector<std::string> files;
 		void *display = nullptr, *context = nullptr;

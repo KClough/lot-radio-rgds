@@ -305,7 +305,7 @@ namespace ba
 				return false;
 			}
 
-			std::string cli(std::vector<std::string> args) { return ask(root + "/usr/bin/bluealsa-cli", std::move(args), seconds(5)); }
+			std::string cli(std::vector<std::string> args, int* code = nullptr) { return ask(root + "/usr/bin/bluealsa-cli", std::move(args), seconds(5), false, code); }
 			std::string pcm() const
 			{
 				std::string s = slurp(root + "/run/banana/bt/audio");
@@ -336,13 +336,19 @@ namespace ba
 					int has = ownVolume(objects(), mac);
 					if (has >= 0)
 					{
-						cli({"volume", p, std::to_string(has)});
-						cli({"soft-volume", p, "off"});
+						// bluez-alsa goes on turning the signal down unless this device has taken the level
+						int code;
+						if (playing() != mac || pcm() != p) return;
+						cli({"volume", p, std::to_string(has)}, &code);
+						if (code != 0 || playing() != mac || pcm() != p) return;
+						cli({"soft-volume", p, "off"}, &code);
+						if (code != 0) return;
 						level = has;
 						soft = false;
 					}
 					else if (mac != ready && Clock::now() - metAt < seconds(4)) return;	// it may still say so
 				}
+				if (playing() != mac || pcm() != p) return;
 				if (mac != ready) SDL_Log("bluetooth: volume %d of 127, %s", level, soft ? "by bluez-alsa" : "the device's own");
 				ready = mac;
 				std::lock_guard<std::mutex> l(m);

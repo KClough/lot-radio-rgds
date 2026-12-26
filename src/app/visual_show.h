@@ -14,6 +14,7 @@ namespace ba
 		VisualShow(Canvas& top, App& app, Player& player, std::shared_ptr<Speaker> speaker, const std::string& presets, const std::string& dataFolder);
 		bool update(int64_t now);	// before drawTop. True: the top screen has to be drawn
 		bool showing() const { return on; }
+		void presented() { if (drawn) visuals.presented(); }	// after the top screen was shown
 
 	private:
 		void save() const;
@@ -24,6 +25,6 @@ namespace ba
 		Visualizer visuals;
 		unsigned seen = 0, skipped = 0;
 		int64_t moveUntil = 0;
-		bool on = false;
+		bool on = false, drawn = false;
 	};
 }

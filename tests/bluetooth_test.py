@@ -36,7 +36,7 @@ D=$LOT_RADIO_SYS/fake; echo "cli $1 $3" >> $D/log
 [ -f $D/level ] || echo 63 > $D/level
 case $1 in
 info) printf 'Device: x\nRunning: true\nDelay: 182.5 ms\nSoftVolume: %s\nVolume: L: %s R: %s\n' $([ -f $D/hard ] && echo false || echo true) $(cat $D/level) $(cat $D/level) ;;
-volume) echo $3 > $D/level ;;
+volume) [ -f $D/refuse ] && exit 1; echo $3 > $D/level ;;
 soft-volume) touch $D/hard ;;
 esac
 '''
@@ -45,7 +45,7 @@ DBUS += "".join(f"echo 'object path \"/org/bluez/hci0/dev_{m.replace(':', '_')}/
 CONF = "# a comment\naccent = blue\nbluetooth = {}\nbt_audio = latency\n"
 
 
-def case(name, script, on, paired=(), broken=False, slow=False):
+def case(name, script, on, paired=(), broken=False, slow=False, refuse=False):
     r = tempfile.mkdtemp(prefix="lot-radio-bt-")
     for d in ("fake", "data/banana", "run/banana/bt", "usr/libexec/banana", "usr/bin", "home"):
         os.makedirs(os.path.join(r, d))
@@ -58,6 +58,8 @@ def case(name, script, on, paired=(), broken=False, slow=False):
     put("fake/paired", "".join(p + "\n" for p in paired)), put("fake/connected", LE + "\n"), put("fake/log", "")
     if slow:
         put("fake/slow", "")
+    if refuse:
+        put("fake/refuse", "")
     if broken:
         put("fake/broken", "")
     p = subprocess.Popen([BIN, "--dir", os.path.join(r, "home"), "--size", "1024x768", "--shots", SHOTS or r, "--script", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
@@ -152,11 +154,18 @@ def part6():
 
 
 def part7():
+    r = case("a device that refuses the volume", OPEN + "wait:3500,A,wait:5000,state", on=True, paired=(A, B), refuse=True)
+    v = [l for l in r["log"] if l.startswith("cli volume") or l.startswith("cli soft-volume")]
+    assert v and set(v) == {"cli volume 31"}, v       # it stays turned down by bluez-alsa
+    end(r)
+
+
+def part8():
     if SHOTS:
         end(case("pictures", "wait:600,X,Down,wait:200,shot:off,A,wait:200,shot:ask,A,wait:200,shot:starting,wait:7000,shot:list,Down,A,wait:300,shot:busy,wait:4200,shot:live,X,wait:200,shot:volume,A,wait:3500,Down,wait:200,shot:second,Down,A,wait:200,shot:swap,B,Down,wait:200,shot:last", on=False))
 
 
 with concurrent.futures.ThreadPoolExecutor() as pool:
-    for x in [pool.submit(p) for p in (part0, part1, part2, part3, part4, part5, part6, part7)]:
+    for x in [pool.submit(p) for p in (part0, part1, part2, part3, part4, part5, part6, part7, part8)]:
         x.result()
 print("bluetooth_test: all passed")

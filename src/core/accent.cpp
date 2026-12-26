@@ -103,6 +103,8 @@ namespace ba
 
 		const uint32_t dark = 0x17161C, white = 0xFFFFFF;
 		out.ink = ink == "dark" ? dark : ink == "light" ? white : contrast(out.color, dark) >= contrast(out.color, white) ? dark : white;
+		// A text color that was forced, or a middle grey, can be hard to read. Black or white always reaches 4.5:1
+		if (contrast(out.color, out.ink) < 4.5) out.ink = contrast(out.color, 0) > contrast(out.color, white) ? 0 : white;
 		return out;
 	}
 }

@@ -40,7 +40,7 @@ namespace ba
 		// The video stays until there is a visual to show, and the visuals stay until the video is back
 		bool want = app.showVisuals(), was = on;
 		player.setVideo(!(want && (visuals.has() || !player.picture())));
-		on = app.active() && visuals.ok() && !player.picture() && (want || player.soundOnly());
+		on = app.active() && visuals.ok() && !player.picture() && (want || (visuals.has() && player.soundOnly()));
 		// Paused: the picture stands still, but a new visual or size is still drawn
 		bool still = app.state == State::Paused && visuals.has() && now >= moveUntil;
 		visuals.run(app.active() && (want || on) && !still, app.visualFull);
@@ -49,6 +49,8 @@ namespace ba
 		SDL_Rect part{};
 		SDL_Texture* t = on ? visuals.picture(part) : nullptr;
 		top.setLive(on, t, part);
+		drawn = t;
+		if (!want && !on) visuals.release();		// the canvas no longer has the texture
 		return fresh || on != was;
 	}
 }

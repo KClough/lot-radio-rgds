@@ -108,7 +108,16 @@ int main()
 	put(conf.c_str(), "theme = user:ocean\r\naccent = blue\naccent_text = light\n");
 	CHECK(readAccent(conf, dir).color == 0x4A9FE0);
 	put(ocean.c_str(), "\n{ // a \"note\"\n \"u\": \"a//b\", /* x */ \"accent\": \"#3cc6e8\" }");
-	CHECK(readAccent(conf, dir).color == 0x3CC6E8 && readAccent(conf, dir).ink == 0xFFFFFF);
+	CHECK(readAccent(conf, dir).color == 0x3CC6E8 && readAccent(conf, dir).ink == 0);		// white can't be read on it
+	put(ocean.c_str(), "{\"accent\": \"#1040a0\"}");
+	CHECK(readAccent(conf, dir).ink == 0xFFFFFF);
+	put(conf.c_str(), "theme = user:ocean\naccent_text = dark\n");
+	CHECK(readAccent(conf, dir).ink == 0xFFFFFF);
+	put(ocean.c_str(), "{\"accent\": \"#777777\"}");		// only black reads on it
+	CHECK(readAccent(conf, dir).ink == 0);
+	put(ocean.c_str(), "{\"accent\": \"#3cc6e8\"}");
+	CHECK(readAccent(conf, dir).ink == 0x17161C);
+	put(conf.c_str(), "theme = user:ocean\r\naccent = blue\naccent_text = light\n");
 	put(ocean.c_str(), "{\"accent\": {\"base\": \"#123\"}, \"accents\": {\"red\": \"#ffffff\"}}");
 	CHECK(readAccent(conf, dir).color == 0x112233);
 	put(ocean.c_str(), "{\"accent\": \"#12345\", broken");

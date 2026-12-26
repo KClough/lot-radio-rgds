@@ -12,7 +12,7 @@ namespace ba
 {
 	using Clock = std::chrono::steady_clock;
 
-	Visualizer::Visualizer(SDL_Renderer* top, std::shared_ptr<Speaker> sp, const std::string& dir) : speaker(std::move(sp))
+	Visualizer::Visualizer(SDL_Renderer* top, std::shared_ptr<Speaker> sp, const std::string& dir) : top(top), speaker(std::move(sp))
 	{
 		if (DIR* d = opendir(dir.c_str()))
 		{
@@ -24,13 +24,16 @@ namespace ba
 			closedir(d);
 		}
 		SDL_RendererInfo info;
-		if (files.empty() || SDL_GetRendererInfo(top, &info) || strcmp(info.name, "opengles2")) { SDL_Log("visualizer: off, %d presets", (int)files.size()); return; }
+		if (files.empty() || SDL_GetRendererInfo(top, &info) || strcmp(info.name, "opengles2")) { SDL_Log("visualizer: off, %d presets", (int)files.size()); broken = true; return; }
 		std::shuffle(files.begin(), files.end(), std::mt19937(std::random_device{}()));
+	}
 
+	bool Visualizer::start()
+	{
 		for (int i = 0; i < Buffers; i++)
 		{
 			tex[i] = SDL_CreateTexture(top, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, W, H);
-			if (!tex[i] || SDL_GL_BindTexture(tex[i], nullptr, nullptr)) { SDL_Log("visualizer: %s", SDL_GetError()); return; }
+			if (!tex[i] || SDL_GL_BindTexture(tex[i], nullptr, nullptr)) { SDL_Log("visualizer: %s", SDL_GetError()); return false; }
 			GLint t = 0;
 			glGetIntegerv(GL_TEXTURE_BINDING_2D, &t);
 			id[i] = t;
@@ -38,36 +41,60 @@ namespace ba
 			SDL_SetTextureScaleMode(tex[i], SDL_ScaleModeLinear);
 			SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_NONE);
 		}
-		glFlush();
+		glFinish();
 
 		// SDL's context is current after the calls above. The worker gets one of the same kind that shares its textures
 		EGLDisplay dpy = eglGetCurrentDisplay();
 		EGLContext own = eglGetCurrentContext();
 		EGLint cfgId = 0, n = 0;
 		EGLConfig cfg = nullptr;
-		if (dpy == EGL_NO_DISPLAY || own == EGL_NO_CONTEXT || !eglQueryContext(dpy, own, EGL_CONFIG_ID, &cfgId)) { SDL_Log("visualizer: no EGL context"); return; }
+		if (dpy == EGL_NO_DISPLAY || own == EGL_NO_CONTEXT || !eglQueryContext(dpy, own, EGL_CONFIG_ID, &cfgId)) { SDL_Log("visualizer: no EGL context"); return false; }
 		const EGLint byId[] = {EGL_CONFIG_ID, cfgId, EGL_NONE}, version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-		if (!eglChooseConfig(dpy, byId, &cfg, 1, &n) || n < 1) { SDL_Log("visualizer: no EGL config"); return; }
+		if (!eglChooseConfig(dpy, byId, &cfg, 1, &n) || n < 1) { SDL_Log("visualizer: no EGL config"); return false; }
 		EGLContext mine = eglCreateContext(dpy, cfg, own, version);
-		if (mine == EGL_NO_CONTEXT) { SDL_Log("visualizer: no OpenGL ES 3 context (%x)", eglGetError()); return; }
+		if (mine == EGL_NO_CONTEXT) { SDL_Log("visualizer: no OpenGL ES 3 context (%x)", eglGetError()); return false; }
 		display = dpy;
 		context = mine;
 		SDL_Log("visualizer: %d presets", (int)files.size());
 		thread = std::thread([this] { work(); });
+		return true;
 	}
 
 	Visualizer::~Visualizer()
 	{
+		release();
+	}
+
+	void Visualizer::release()
+	{
+		if (!thread.joinable() && !tex[0]) return;
 		{ std::lock_guard<std::mutex> l(m); quit = true; }
 		cv.notify_all();
 		if (thread.joinable()) thread.join();
+		if (on) speaker->ear.listen(false);
 		if (context) eglDestroyContext(display, context);
-		for (SDL_Texture* t : tex) if (t) SDL_DestroyTexture(t);
+		context = display = nullptr;
+		for (SDL_Texture*& t : tex) if (t) { SDL_DestroyTexture(t); t = nullptr; }
+		ready = shown = -1;
+		on = quit = isNew = false;
+		skip = false;
+		SDL_Log("visualizer: released");
+	}
+
+	void Visualizer::presented()
+	{
+		// The panel's reads of the old picture may still be under way, and the worker reuses it as soon as picture() takes another
+		glFinish();
 	}
 
 	void Visualizer::run(bool want, bool full)
 	{
 		if (!ok()) return;
+		if (!thread.joinable() && (!want || !start()))
+		{
+			if (want) { broken = true; release(); }
+			return;
+		}
 		std::lock_guard<std::mutex> l(m);
 		whole = full;
 		if (on == want) return;
@@ -99,7 +126,7 @@ namespace ba
 		projectm_handle pm = nullptr;
 		GLuint fbo[Buffers] = {};
 		std::vector<int16_t> pcm;
-		size_t at = 0;
+		size_t at = 0, failures = 0;
 		bool failed = false;
 		int frames = 0, slow = 0, w = 0, h = 0;
 		Clock::time_point since{}, due{};
@@ -107,6 +134,7 @@ namespace ba
 		auto load = [&](bool smooth) {
 			failed = false;
 			projectm_load_preset_file(pm, files[at].c_str(), smooth);
+			failures = failed ? failures + 1 : 0;
 			at = (at + 1) % files.size();
 			frames = slow = 0;
 			since = Clock::now();
@@ -126,12 +154,13 @@ namespace ba
 			if (!pm)
 			{
 				glGenFramebuffers(Buffers, fbo);
+				bool complete = true;
 				for (int i = 0; i < Buffers; i++)
 				{
 					glBindFramebuffer(GL_FRAMEBUFFER, fbo[i]);
 					glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, id[i], 0);
+					if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) complete = false;
 				}
-				bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 				pm = complete ? projectm_create() : nullptr;
 				if (!pm) { SDL_Log("visualizer: projectM could not start"); broken = true; break; }
 				projectm_set_mesh_size(pm, 32, 24);
@@ -146,6 +175,8 @@ namespace ba
 			auto start = Clock::now();
 			if (skip.exchange(false) || failed || slow > Fps) load(false);
 			else if (start - since > std::chrono::seconds(PresetSeconds)) load(true);
+			if (failures >= files.size()) { SDL_Log("visualizer: no usable presets"); broken = true; break; }
+			if (failed) continue;
 
 			speaker->ear.heard(pcm);
 			if (!pcm.empty()) projectm_pcm_add_int16(pm, pcm.data(), pcm.size() / 2, PROJECTM_STEREO);

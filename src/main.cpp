@@ -98,6 +98,16 @@ int main(int argc, char** argv)
 	}
 	setvbuf(stdout, nullptr, _IOLBF, 0);
 
+	// SDL's offscreen driver still gives work to the GPU. On the handheld that belongs to BananaOS's screens
+	const char* driver = getenv("SDL_VIDEODRIVER");
+	if (!opt.script.empty() && driver && !SDL_strcasecmp(driver, "offscreen") && !access("/sys/module/panfrost", F_OK))
+	{
+		SDL_Log("Panfrost: drawing this test without the GPU");
+		setenv("SDL_VIDEODRIVER", "dummy", 1);
+		setenv("SDL_RENDER_DRIVER", "software", 1);
+		setenv("SDL_FRAMEBUFFER_ACCELERATION", "0", 1);
+	}
+
 	Platform plat;
 	if (!plat.open(opt.w, opt.h)) return 1;
 	int rc = 0;
@@ -257,6 +267,7 @@ int main(int argc, char** argv)
 				drawTop(top, app, *player, fresh, sys);
 				if (shot) top.capture(opt.shots + "/" + script.shot + "-top.bmp");
 				top.end();
+				visuals.presented();
 				drawnTop = app.revision;
 				if (fresh) frames++;
 				if (moved) moves++;

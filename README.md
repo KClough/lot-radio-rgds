@@ -24,6 +24,7 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 | R2 | Next visual | The same |
 | X | Lists: search. Live: sound output | Sound output |
 | Start | Pause or play what is on | Pause, play |
+| Home | Close the app (asks first; Home again to stay) | The same |
 | Select | Go to the set that is on | Back to the list |
 
 Everything also works by touch. The accent color is the one picked in BananaOS (Settings, or its theme), read when the app starts. The log is `banana/lotradio/log.txt` on the card.

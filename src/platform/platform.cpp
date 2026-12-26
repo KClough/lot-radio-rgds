@@ -84,6 +84,8 @@ namespace ba
 		touchFd = -1;
 		for (int f : lidFds) ::close(f);
 		lidFds.clear();
+		for (int f : homeFds) ::close(f);
+		homeFds.clear();
 		if (mediaFd >= 0) ::close(mediaFd);
 		mediaFd = -1;
 		if (bottom) SDL_DestroyWindow(bottom);
@@ -247,7 +249,10 @@ namespace ba
 			int f = ::open((std::string("/dev/input/") + e->d_name).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 			if (f < 0) continue;
 			unsigned long sw[SW_MAX / (8 * sizeof(long)) + 1] = {};
+			unsigned long keys[KEY_MAX / (8 * sizeof(long)) + 1] = {};
 			if (ioctl(f, EVIOCGBIT(EV_SW, sizeof sw), sw) >= 0 && bit(sw, SW_LID)) lidFds.push_back(f);
+			// Home is BTN_Z on a device of its own, which SDL does not take for a controller
+			else if (ioctl(f, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0 && bit(keys, BTN_Z) && !bit(keys, BTN_SOUTH)) { homeFds.push_back(f); SDL_Log("home button: %s", e->d_name); }
 			else ::close(f);
 		}
 		closedir(d);
@@ -262,6 +267,17 @@ namespace ba
 		for (int f : lidFds)
 			while ((n = read(f, ev, sizeof ev)) > 0)
 				for (size_t i = 0; i < n / sizeof *ev; i++) if (ev[i].type == EV_SW && ev[i].code == SW_LID && ev[i].value) r = true;
+		return r;
+	}
+
+	bool Platform::homeKey()
+	{
+		bool r = false;
+		input_event ev[16];
+		ssize_t n;
+		for (int f : homeFds)
+			while ((n = read(f, ev, sizeof ev)) > 0)
+				for (size_t i = 0; i < n / sizeof *ev; i++) if (ev[i].type == EV_KEY && ev[i].code == BTN_Z && ev[i].value == 1) r = true;
 		return r;
 	}
 

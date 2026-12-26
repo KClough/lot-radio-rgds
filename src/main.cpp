@@ -23,7 +23,7 @@ namespace
 		std::string script, shots = ".";
 	};
 
-	// For tests: "A,hold:Down:1200,wait:500,tap:320:200,drag:200:380:200:200,shot:name,state,suspend,media:1". Taps are on the 640x480 grid
+	// For tests: "A,hold:Down:1200,wait:500,tap:320:200,drag:200:380:200:200,shot:name,state,home,suspend,media:1". Taps are on the 640x480 grid
 	struct Script
 	{
 		std::vector<std::string> steps;
@@ -192,6 +192,7 @@ int main(int argc, char** argv)
 			for (auto& t : touches) app.touch(t.type, t.x, t.y, now);
 			if (int step = plat.volumeKey()) sound.volumeKey(step, now, plat.volumeLevel());
 			if (MediaKey k = plat.mediaKey(!sound.bluetooth().audio.empty()); k != MediaKey::None) app.media(k, now);
+			if (plat.homeKey()) { app.button(Btn::Home, now); held = Btn::None; }
 			if (plat.woke())
 			{
 				app.suspend(now);
@@ -217,6 +218,7 @@ int main(int argc, char** argv)
 				else if (s.rfind("press:", 0) == 0) { pushButton(s.substr(6), true); script.next = now; }
 				else if (s.rfind("release:", 0) == 0) pushButton(s.substr(8), false);
 				else if (s.rfind("shot:", 0) == 0) script.shot = s.substr(5);
+				else if (s == "home") app.button(Btn::Home, now);
 				else if (s == "suspend") app.suspend(now);
 				else if (sscanf(s.c_str(), "media:%d", &a) == 1) app.media((MediaKey)a, now);		// 1 play, 2 pause, 3 next, 4 previous
 				else if (s == "state")
@@ -224,7 +226,7 @@ int main(int argc, char** argv)
 					const Picture* p = player->picture();
 					const SetList* l = std::as_const(app).setList();
 					const NameList& n = std::as_const(app).nameList();
-					printf("%lld state %s live=%d tab=%d inPlayer=%d cursor=%d sets=%d/%d pos=%.1f len=%.1f title=\"%s\" track=%d pic=%dx%d frames=%lld slow=%lld worst=%lld cpu=%ld slots=%d query=\"%s\" typing=%d scope=%d hits=%d/%d/%d visuals=%d full=%d shown=%d sound-only=%d moves=%lld err=%s\n", (long long)now, stateName(app.state), app.isLive, (int)app.tab, app.inPlayer, l ? l->cursor : n.cursor, l ? (int)l->sets.size() : (int)n.names.size(), l ? l->total : n.total,
+					printf("%lld state %s live=%d tab=%d ask=%d inPlayer=%d cursor=%d sets=%d/%d pos=%.1f len=%.1f title=\"%s\" track=%d pic=%dx%d frames=%lld slow=%lld worst=%lld cpu=%ld slots=%d query=\"%s\" typing=%d scope=%d hits=%d/%d/%d visuals=%d full=%d shown=%d sound-only=%d moves=%lld err=%s\n", (long long)now, stateName(app.state), app.isLive, (int)app.tab, app.askQuit, app.inPlayer, l ? l->cursor : n.cursor, l ? (int)l->sets.size() : (int)n.names.size(), l ? l->total : n.total,
 						app.position(), app.length(), app.nowTitle(time(nullptr)).c_str(), app.isLive ? -1 : app.trackAt(app.position()), p ? p->w : 0, p ? p->h : 0, (long long)frames, (long long)slow, (long long)worst, cpuMs(), (int)app.live.slots.size(), app.query.c_str(), app.typing, app.scope, app.found.total, app.hits[0].total, app.hits[1].total, app.visuals, app.visualFull, visuals.showing(), player->soundOnly(), (long long)moves, errText(app.playErr));
 					if (sound.usable()) printf("  sound page=%d out=\"%s\" chosen=\"%s\" casting=%d waiting=%d volume=%d speakers=%d blue=%d lag=%.3f note=\"%s\" text=\"%s\"\n", (int)sound.page(), sound.name().c_str(), sound.airplay() ? sound.speaker().name.c_str() : "", outputs->casting(), player->waiting(), sound.volume(), (int)sound.receivers().size(), (int)sound.bluetooth().devices.size(), speaker->lag(), sound.notice().c_str(), app.stateText().c_str());
 					worst = 0;

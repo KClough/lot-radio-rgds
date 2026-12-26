@@ -633,6 +633,15 @@ namespace ba
 
 	void App::button(Btn b, int64_t now, bool repeat)
 	{
+		if (b == Btn::Home)		// from anywhere; once more to stay
+		{
+			if (repeat) return;
+			askQuit = !askQuit;
+			drag = Drag::None;
+			fling = 0;
+			changed();
+			return;
+		}
 		if (askQuit)
 		{
 			if (repeat) return;
@@ -735,7 +744,7 @@ namespace ba
 
 	void App::touch(Touch t, int x, int y, int64_t now)
 	{
-		if (sound.page() != Sound::Page::Shut)
+		if (sound.page() != Sound::Page::Shut && !askQuit)
 		{
 			if (t == Touch::Down) drag = Drag::None;
 			sound.touch(t, x, y, now);

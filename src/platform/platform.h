@@ -23,6 +23,7 @@ namespace ba
 		bool touch(const SDL_Event& e, TouchEvent& t);	// 창 모드의 마우스, 터치 장치를 못 찾은 기기의 SDL 터치
 		void pollTouch(std::vector<TouchEvent>& out);	// 기기의 아래 터치스크린
 		bool woke();		// 덮개를 닫았거나 절전에서 돌아왔으면 한 번 true
+		bool homeKey();		// once per press of the Home button
 		static bool terminated();
 		SysInfo info();
 		int volumeKey();	// 1 or -1 once after a volume button was pressed, else 0
@@ -39,7 +40,7 @@ namespace ba
 		int touchFd = -1, minX = 0, maxX = 1, minY = 0, maxY = 1, rawX = 0, rawY = 0, slot = 0;
 		bool triggers[2] = {};
 		bool rawDown = false, wasDown = false, moved = false, sdlDown = false;
-		std::vector<int> lidFds;
+		std::vector<int> lidFds, homeFds;
 		SysInfo sys;
 		int64_t sysAt = -100000;
 		int64_t osdFile = 0, osdSec = 0, osdNsec = 0;

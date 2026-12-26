@@ -3,7 +3,7 @@
 
 namespace ba
 {
-	enum class Btn { None, A, B, X, Y, L, R, Up, Down, Left, Right, Start, Select, L2, R2 };
+	enum class Btn { None, A, B, X, Y, L, R, Up, Down, Left, Right, Start, Select, L2, R2, Home };
 	enum class MediaKey { None, Play, Pause, Next, Previous };	// the buttons of Bluetooth headphones and speakers
 	enum class Touch { Down, Move, Up };
 	struct SysInfo

@@ -143,16 +143,17 @@ namespace ba
 			}
 			c.fill({x + 2, cy - 13, 3, 26}, Accent);
 			for (int row = 0; row < lay::KeyRows; row++)
-				for (int col = 0; col < 10;)
+				for (int col = 0; col < lay::KeyCols;)
 				{
 					int k = App::keyAt(row, col), n = 1;
-					while (col + n < 10 && App::keyAt(row, col + n) == k) n++;
+					while (col + n < lay::KeyCols && App::keyAt(row, col + n) == k) n++;
 					bool on = row == app.keyRow && app.keyCol >= col && app.keyCol < col + n;
-					int x0 = lay::keys.x + col * lay::keys.w / 10, x1 = lay::keys.x + (col + n) * lay::keys.w / 10;
+					int a = col + (k == 'a'), b = col + n - (k == 'l');		// these two are drawn like the other letters
+					int x0 = lay::keys.x + a * lay::keys.w / lay::KeyCols, x1 = lay::keys.x + b * lay::keys.w / lay::KeyCols;
 					Rect r{x0 + 3, lay::keys.y + row * lay::KeyH + 3, x1 - x0 - 6, lay::KeyH - 6};
 					c.roundRect(r, on ? Accent : Panel, 8);
 					std::string name = k == App::KeySpace ? "Space" : k == App::KeyDelete ? "Delete" : k == App::KeyGo ? "Show results" : std::string(1, (char)k);
-					c.text(name, r.x + r.w / 2, r.y + r.h / 2, k == App::KeyGo ? Font::Small : Font::Body, on ? Ink : k == App::KeyGo ? Accent : Text, Align::Center);
+					c.text(name, r.x + r.w / 2, r.y + r.h / 2, k == App::KeyGo || k == App::KeyDelete ? Font::Small : Font::Body, on ? Ink : k == App::KeyGo ? Accent : Text, Align::Center);
 					col += n;
 				}
 		}
@@ -299,8 +300,8 @@ namespace ba
 			std::vector<const Slot*> later;
 			for (auto& s : app.live.slots) if (s.start > clock && s.start < clock + 24 * 3600 && later.size() < 3) later.push_back(&s);
 			if (later.empty()) return;
-			c.text("Coming up, New York time", 24, 268, Font::Small, Accent);
-			int y = 298;
+			c.text("Coming up, New York time", 24, 306, Font::Small, Accent);
+			int y = 336;
 			for (auto* s : later)
 			{
 				int w = c.text(s->when, 24, y, Font::Small, Dim, Align::Left, 180);

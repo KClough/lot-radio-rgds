@@ -20,17 +20,17 @@ namespace ba
 		constexpr Rect tab[Tabs] = {{0, 0, 88, 48}, {88, 0, 88, 48}, {176, 0, 99, 48}, {275, 0, 122, 48}, {397, 0, 133, 48}, {530, 0, 110, 48}};
 		constexpr Rect head{0, 48, 640, 34}, order{420, 48, 220, 34}, headBack{0, 48, 420, 34}, dayBack{0, 48, 200, 34}, dayOn{440, 48, 200, 34};
 		constexpr Rect list{0, 82, 640, 300}, mini{0, 382, 640, 62}, miniKey{568, 386, 60, 54}, hints{0, 446, 640, 34};
-		// Search: what is looked for, the words, and the keys in rows of ten
+		// Search: what is looked for, the words, and the keys. Columns are half a key wide
 		constexpr Rect scope[3] = {{240, 48, 130, 34}, {370, 48, 125, 34}, {495, 48, 145, 34}}, words{0, 48, 240, 34};
 		constexpr Rect field{12, 88, 616, 46}, wipe{572, 88, 56, 46}, keys{4, 142, 632, 300};
-		constexpr int KeyRows = 5, KeyH = 60;
-		constexpr Rect livePlay{220, 168, 200, 64};
+		constexpr int KeyRows = 5, KeyCols = 20, KeyH = 60;
+		constexpr Rect livePlay{220, 212, 200, 64};
 		constexpr Rect back{0, 0, 130, 48}, bar{28, 136, 584, 8}, barTouch{8, 112, 624, 48};
 		constexpr Rect rew{112, 176, 110, 56}, play{265, 176, 110, 56}, fwd{418, 176, 110, 56};
 		constexpr Rect tracks{0, 250, 640, 192};
 		// The visuals: on or off, the next one, the size
-		constexpr Rect visualSet[3] = {{8, 176, 96, 56}, {416, 4, 104, 40}, {528, 4, 104, 40}}, visualLive[3] = {{8, 168, 64, 64}, {76, 168, 64, 64}, {144, 168, 64, 64}}, visualLiveOff{8, 168, 200, 64};
-		constexpr Rect liveSound{436, 176, 188, 48}, setSound{540, 176, 92, 56};
+		constexpr Rect visualSet[3] = {{8, 176, 96, 56}, {416, 4, 104, 40}, {528, 4, 104, 40}}, visualLive[3] = {{8, 212, 64, 64}, {76, 212, 64, 64}, {144, 212, 64, 64}}, visualLiveOff{8, 212, 200, 64};
+		constexpr Rect liveSound{180, 160, 280, 42}, setSound{540, 176, 92, 56};
 		constexpr Rect yes{100, 250, 200, 60}, no{340, 250, 200, 60};
 	}
 
@@ -79,7 +79,7 @@ namespace ba
 		int scope = 0;					// Search: sets, shows or artists
 		SetList found;
 		NameList hits[2];				// shows, artists
-		int keyRow = 2, keyCol = 0;
+		int keyRow = 2, keyCol = 1;
 		Rows calendar;
 		std::string day;				// the day of the calendar, 2026-12-25
 		bool slotOpen = false;			// a programme of the calendar, on its own page

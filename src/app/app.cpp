@@ -143,12 +143,13 @@ namespace ba
 
 	// ---- search
 
-	// Three rows of letters under one of digits; the last row has three wide keys
+	// The US layout of phones, two columns a key: A to L stand half a key in, and Delete is at the end of the last row of letters.
+	// A and L also take the touches beside them. '<' is Delete, '>' shows the results
 	int App::keyAt(int row, int col)
 	{
-		static const char* const chars[] = {"1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm-.&"};
-		if (row < lay::KeyRows - 1) return chars[row][col];
-		return col < 4 ? KeySpace : col < 7 ? KeyDelete : KeyGo;
+		static const char* const chars[] = {"11223344556677889900", "qqwweerrttyyuuiioopp", "aaassddffgghhjjkklll", "'''zzxxccvvbbnnmm<<<", "&&--         ..>>>>>"};
+		char k = chars[row][col];
+		return k == ' ' ? KeySpace : k == '<' ? KeyDelete : k == '>' ? KeyGo : (int)k;
 	}
 
 	void App::edited(int64_t now)
@@ -215,8 +216,13 @@ namespace ba
 		case Btn::Down: keyRow = (keyRow + 1) % lay::KeyRows; break;
 		case Btn::Left: case Btn::Right:
 		{
-			int k = keyAt(keyRow, keyCol), d = b == Btn::Left ? 9 : 1;
-			do keyCol = (keyCol + d) % 10; while (keyAt(keyRow, keyCol) == k);		// a wide key is one step
+			// A key is one step, however wide. The middle of it decides which key is above and below
+			int k = keyAt(keyRow, keyCol), d = b == Btn::Left ? lay::KeyCols - 1 : 1, from, to;
+			do keyCol = (keyCol + d) % lay::KeyCols; while (keyAt(keyRow, keyCol) == k);
+			k = keyAt(keyRow, keyCol);
+			for (from = keyCol; from > 0 && keyAt(keyRow, from - 1) == k;) from--;
+			for (to = keyCol; to < lay::KeyCols - 1 && keyAt(keyRow, to + 1) == k;) to++;
+			keyCol = (from + to) / 2;
 			break;
 		}
 		case Btn::A: if (!repeat) pressKey(keyAt(keyRow, keyCol), now); break;
@@ -747,7 +753,7 @@ namespace ba
 			{
 				// Keys work when the finger lands, so that fast typing is not lost
 				drag = Drag::None;
-				keyCol = std::min(9, (x - lay::keys.x) * 10 / lay::keys.w);
+				keyCol = std::min(lay::KeyCols - 1, (x - lay::keys.x) * lay::KeyCols / lay::keys.w);
 				keyRow = std::min(lay::KeyRows - 1, (y - lay::keys.y) / lay::KeyH);
 				pressKey(keyAt(keyRow, keyCol), now);
 				changed();

@@ -1,4 +1,6 @@
 #include "platform.h"
+#include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <csignal>
 #include <cstdio>
@@ -57,18 +59,18 @@ namespace ba
 				SDL_Log("display %d: %s", i, name ? name : "?");
 				if (name && strstr(name, want)) t = i;
 			}
-			if (const char* e = getenv("BANANA_AIR_TOP_DISPLAY")) t = atoi(e) == 1;	// 위아래가 뒤바뀐 기기에서 쓴다
+			if (const char* e = getenv("LOT_RADIO_TOP_DISPLAY")) t = atoi(e) == 1;	// 위아래가 뒤바뀐 기기에서 쓴다
 			int b = t == 0 ? 1 : 0;
-			top = SDL_CreateWindow("Banana Air", SDL_WINDOWPOS_UNDEFINED_DISPLAY(t), SDL_WINDOWPOS_UNDEFINED_DISPLAY(t), 640, 480, SDL_WINDOW_FULLSCREEN_DESKTOP);
-			bottom = SDL_CreateWindow("Banana Air controls", SDL_WINDOWPOS_UNDEFINED_DISPLAY(b), SDL_WINDOWPOS_UNDEFINED_DISPLAY(b), 640, 480, SDL_WINDOW_FULLSCREEN_DESKTOP);
+			top = SDL_CreateWindow("Lot Radio", SDL_WINDOWPOS_UNDEFINED_DISPLAY(t), SDL_WINDOWPOS_UNDEFINED_DISPLAY(t), 640, 480, SDL_WINDOW_FULLSCREEN_DESKTOP);
+			bottom = SDL_CreateWindow("Lot Radio controls", SDL_WINDOWPOS_UNDEFINED_DISPLAY(b), SDL_WINDOWPOS_UNDEFINED_DISPLAY(b), 640, 480, SDL_WINDOW_FULLSCREEN_DESKTOP);
 			SDL_ShowCursor(SDL_DISABLE);
 		}
 		else
 		{
 			if (kms) SDL_Log("only %d display", n);
 			if (!w) { w = 640; h = 480; }
-			top = SDL_CreateWindow("Banana Air (top)", 80, 40, w, h, 0);
-			bottom = SDL_CreateWindow("Banana Air (bottom)", 80, 40 + h + 40, w, h, 0);
+			top = SDL_CreateWindow("Lot Radio (top)", 80, 40, w, h, 0);
+			bottom = SDL_CreateWindow("Lot Radio (bottom)", 80, 40 + h + 40, w, h, 0);
 		}
 		if (!top || !bottom) { SDL_Log("window: %s", SDL_GetError()); return false; }
 		openTouch();
@@ -78,11 +80,12 @@ namespace ba
 
 	void Platform::close()
 	{
-		panels(PanelsOff::None);
 		if (touchFd >= 0) ::close(touchFd);
 		touchFd = -1;
 		for (int f : lidFds) ::close(f);
 		lidFds.clear();
+		if (mediaFd >= 0) ::close(mediaFd);
+		mediaFd = -1;
 		if (bottom) SDL_DestroyWindow(bottom);
 		if (top) SDL_DestroyWindow(top);
 		top = bottom = nullptr;
@@ -113,6 +116,14 @@ namespace ba
 			case SDL_CONTROLLER_BUTTON_BACK: return Btn::Select;
 			default: return Btn::None;
 			}
+		if (e.type == SDL_CONTROLLERAXISMOTION && (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT))
+		{
+			int i = e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
+			down = e.caxis.value > (triggers[i] ? 8000 : 16000);
+			if (down == triggers[i]) return Btn::None;
+			triggers[i] = down;
+			return i ? Btn::R2 : Btn::L2;
+		}
 		if ((e.type == SDL_KEYDOWN && !e.key.repeat) || e.type == SDL_KEYUP)
 			switch (e.key.keysym.sym)
 			{
@@ -128,6 +139,8 @@ namespace ba
 			case SDLK_RIGHT: return Btn::Right;
 			case SDLK_s: return Btn::Start;
 			case SDLK_TAB: return Btn::Select;
+			case SDLK_v: return Btn::L2;
+			case SDLK_n: return Btn::R2;
 			default: return Btn::None;
 			}
 		return Btn::None;
@@ -252,29 +265,73 @@ namespace ba
 		return r;
 	}
 
+	// BlueZ turns the buttons into a keyboard named "... (AVRCP)", which comes and goes with the device
+	MediaKey Platform::mediaKey(bool blue)
+	{
+		if (!kms) return MediaKey::None;
+		if (mediaFd < 0 && blue && SDL_GetTicks() - mediaAt > 2000)
+		{
+			mediaAt = SDL_GetTicks();
+			if (DIR* d = opendir("/sys/class/input"))
+			{
+				while (dirent* e = readdir(d))
+				{
+					if (strncmp(e->d_name, "event", 5) || mediaFd >= 0) continue;
+					std::ifstream f(std::string("/sys/class/input/") + e->d_name + "/device/name");
+					std::string name;
+					std::getline(f, name);
+					if (name.size() < 7 || name.compare(name.size() - 7, 7, "(AVRCP)")) continue;
+					mediaFd = ::open((std::string("/dev/input/") + e->d_name).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+					if (mediaFd >= 0) SDL_Log("media keys: %s", e->d_name);
+				}
+				closedir(d);
+			}
+		}
+		if (mediaFd < 0) return MediaKey::None;
+		input_event e;
+		ssize_t n;
+		while ((n = read(mediaFd, &e, sizeof e)) == sizeof e)
+		{
+			if (e.type != EV_KEY || e.value != 1) continue;
+			SDL_Log("media key: %d", e.code);
+			switch (e.code)
+			{
+			case KEY_PLAYCD: case KEY_PLAY: case KEY_PLAYPAUSE: return MediaKey::Play;
+			case KEY_PAUSECD: case KEY_PAUSE: case KEY_STOPCD: case KEY_STOP: return MediaKey::Pause;
+			case KEY_NEXTSONG: return MediaKey::Next;
+			case KEY_PREVIOUSSONG: return MediaKey::Previous;
+			}
+		}
+		if (n < 0 && errno != EAGAIN && errno != EINTR) { ::close(mediaFd); mediaFd = -1; }	// gone with the device
+		return MediaKey::None;
+	}
+
 	bool Platform::terminated() { return gotTerm; }
 
 	// ---- 상태 표시
 
 	static const std::string& sysRoot()
 	{
-		static const std::string root = getenv("BANANA_AIR_SYS") ? getenv("BANANA_AIR_SYS") : "";	// 시험할 때 가짜 /sys, /proc, /run
+		static const std::string root = getenv("LOT_RADIO_SYS") ? getenv("LOT_RADIO_SYS") : "";	// 시험할 때 가짜 /sys, /proc, /run
 		return root;
 	}
 
-	// 볼륨 버튼을 누를 때마다 bananad가 "volume 45"를 적은 새 파일로 바꾼다. 켤 때 이미 있던 것은 지난 일이라 건너뛴다
+	// BananaOS writes a new file with "volume 45" each time a volume button is pressed. The one from before the start only tells the level
 	int Platform::volumeKey()
 	{
 		static const std::string path = sysRoot() + "/run/banana/osd";
 		struct stat s{};
 		bool there = stat(path.c_str(), &s) == 0, first = !osdSeen;
 		osdSeen = true;
-		if (!there || ((int64_t)s.st_ino == osdFile && s.st_mtim.tv_sec == osdSec && s.st_mtim.tv_nsec == osdNsec)) return -1;
+		if (!there || ((int64_t)s.st_ino == osdFile && s.st_mtim.tv_sec == osdSec && s.st_mtim.tv_nsec == osdNsec)) return 0;
 		osdFile = s.st_ino;
 		osdSec = s.st_mtim.tv_sec;
 		osdNsec = s.st_mtim.tv_nsec;
-		int percent;
-		return !first && sscanf(line(path).c_str(), "volume %d", &percent) == 1 ? std::max(0, std::min(100, percent)) : -1;
+		int percent, before = osdVolume;
+		if (sscanf(line(path).c_str(), "volume %d", &percent) != 1) return 0;
+		osdVolume = percent;
+		if (first) return 0;
+		return percent >= 100 || (before >= 0 && percent > before) ? 1 : percent <= 0 || (before >= 0 && percent < before) ? -1 : 0;
 	}
 
 	SysInfo Platform::info()
@@ -319,42 +376,26 @@ namespace ba
 		return sys;
 	}
 
-	// ---- 화면 끄기. 그림은 이미 검게 그렸고, 기기에서는 백라이트도 끈다
-
-	void Platform::panels(PanelsOff off)
-	{
-		if (off == nowOff || !kms) { nowOff = off; return; }
-		nowOff = off;
-		std::string bl = line("/run/banana/backlight-bottom");	// bananad가 알려 주는 아래 패널의 백라이트
-		if (bl.compare(0, 21, "/sys/class/backlight/")) return;
-		auto put = [](const std::string& p, const std::string& v) { std::ofstream(p) << v << "\n"; };
-		if (DIR* d = opendir("/sys/class/backlight"))
-		{
-			while (dirent* e = readdir(d))
-			{
-				if (e->d_name[0] == '.') continue;
-				std::string p = std::string("/sys/class/backlight/") + e->d_name;
-				bool dark = p == bl ? off != PanelsOff::None : off == PanelsOff::Both;
-				put(p + "/bl_power", dark ? "4" : "0");
-			}
-			closedir(d);
-		}
-	}
-
 	// ---- 폴더
 
 	std::string Platform::dataFolder()
 	{
-		if (const char* e = getenv("BANANA_AIR_HOME")) if (*e) return e;
+		if (const char* e = getenv("LOT_RADIO_HOME")) if (*e) return e;
 		struct stat s;
-		if (!stat("/data/banana", &s) && S_ISDIR(s.st_mode)) return "/data/banana/air";	// BananaOS의 카드
+		if (!stat("/data/banana", &s) && S_ISDIR(s.st_mode)) return "/data/banana/lotradio";	// BananaOS의 카드
 		const char* h = getenv("HOME");
-		return std::string(h ? h : ".") + "/banana/air";
+		return std::string(h ? h : ".") + "/banana/lotradio";
+	}
+
+	std::string Platform::settingsFile()
+	{
+		const char* e = getenv("BANANA_SETTINGS");
+		return e && *e ? e : "/data/banana/settings.conf";
 	}
 
 	std::string Platform::assetFolder()
 	{
-		if (const char* e = getenv("BANANA_AIR_ASSETS")) if (*e) return e;
+		if (const char* e = getenv("LOT_RADIO_ASSETS")) if (*e) return e;
 		char p[PATH_MAX];
 		ssize_t n = readlink("/proc/self/exe", p, sizeof p - 1);
 		std::string s(p, n > 0 ? n : 0);

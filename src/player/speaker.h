@@ -1,11 +1,15 @@
 // 소리 장치 하나를 방송과 메뉴 소리가 함께 쓴다. BananaOS에는 소리를 섞어 주는 서버가 없어서 장치는 한 번에 한 곳만
 // 열 수 있다. 여닫는 데 시간이 걸리므로(RG DS Plus는 닫는 데 0.6초쯤) 자기 스레드에서 하고 화면을 기다리게 하지 않는다.
 #pragma once
+#include "airplay.h"
 #include "core/cue.h"
+#include "ear.h"
 #include <SDL.h>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -22,6 +26,7 @@ namespace ba
 		public:
 			virtual ~Source() = default;
 			virtual void fill(int16_t* out, int frames) = 0;	// 스테레오. out은 0으로 채워져 있다. 소리 스레드가 부른다
+			virtual void cut() {}	// what was filled and not heard yet was dropped: go on from the last sound heard
 		};
 
 		Speaker();
@@ -36,7 +41,27 @@ namespace ba
 		void close();						// 끝낼 때. 장치가 닫힐 때까지 기다리고, 그 뒤로는 소리를 내지 않는다
 		void release();						// 메뉴 소리 때문에 열어 둔 장치를 닫는다. 다음 소리가 다시 연다
 
+		// AirPlay: the stream sounds from a speaker on the network instead, and the device stays silent.
+		// An empty host is the device. now: what is playing moves there; otherwise it counts from the next stream.
+		// When the speaker is lost the sound returns to the device, until again() or another choice
+		void setAirPlay(const AirPlayTarget& t, bool now);
+		void setVolume(int percent) { if (air) air->setVolume(percent); }
+		CastErr trouble() { return why.exchange(CastErr::None); }	// once after the speaker was lost
+		void again() { gone = false; why = CastErr::None; }
+		bool casting() const { return cast; }
+		void flush();						// silences the AirPlay speaker at once; it plays on from the last sound heard
+		int ahead() const { return cast ? AirPlayTarget::LeadMs * Rate / 1000 : 0; }	// samples between fill and the ear
+		// Only inside fill: when this block is heard, on the steady clock in ms. 0 on the device
+		int64_t heardAt() const { return blockAt; }
+		int64_t late() const { return air ? air->late() : 0; }	// add it to heardAt
+
+		// How much later than a wired device Bluetooth headphones play, in seconds. The picture and the visuals wait for it
+		void setLag(double s) { behind = s; }
+		double lag() const { return behind; }
+
 		static std::vector<int16_t> render(Cue c);	// 모노
+
+		Ear ear;							// for the visuals: hears the broadcast, not the menu sounds
 
 	private:
 		using Clock = std::chrono::steady_clock;
@@ -51,6 +76,9 @@ namespace ba
 		void run();
 		SDL_AudioDeviceID openDevice();
 		void mix(int16_t* out, int frames);
+		void direct(bool on);				// opens the device or the AirPlay speaker. castLock is held
+		void move(bool toAir);
+		void lost(CastErr e);
 
 		std::vector<int16_t> sounds[CueCount];
 
@@ -64,6 +92,14 @@ namespace ba
 		std::mutex mixLock;					// 섞는 일. m과 함께 잡지 않는다
 		Source* source = nullptr;
 		std::vector<Voice> voices;
+		int64_t blockAt = 0;
+
+		std::mutex castLock;				// taken before m and mixLock
+		std::atomic<bool> cast{false}, gone{false};
+		std::atomic<double> behind{0};
+		std::atomic<CastErr> why{CastErr::None};
+		bool target = false, streaming = false;	// a speaker is chosen; a stream is open
+		std::unique_ptr<AirPlay> air;
 
 		std::thread thread;
 	};

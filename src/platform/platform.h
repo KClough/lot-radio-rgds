@@ -1,7 +1,6 @@
 // 기기마다 다른 것: 패널 두 개, 버튼, 아래 화면의 터치, 덮개와 절전, 배터리와 Wi-Fi, 화면 끄기, 데이터 폴더.
 #pragma once
-#include "core/app.h"
-#include "ui/views.h"
+#include "core/input.h"
 #include <SDL.h>
 #include <string>
 #include <vector>
@@ -26,22 +25,26 @@ namespace ba
 		bool woke();		// 덮개를 닫았거나 절전에서 돌아왔으면 한 번 true
 		static bool terminated();
 		SysInfo info();
-		int volumeKey();	// 볼륨 버튼으로 바뀐 기기 음량(0~100). 그사이 바뀌지 않았으면 -1
-		void panels(PanelsOff off);
+		int volumeKey();	// 1 or -1 once after a volume button was pressed, else 0
+		int volumeLevel() const { return osdVolume; }	// percent after that button
+		MediaKey mediaKey(bool blue);	// a button of the Bluetooth device, once per press. blue: one is connected
 		static std::string dataFolder();
 		static std::string assetFolder();
+		static std::string settingsFile();	// BananaOS's settings
 
 	private:
 		void openTouch();
 		void openLid();
 		bool kms = false;
 		int touchFd = -1, minX = 0, maxX = 1, minY = 0, maxY = 1, rawX = 0, rawY = 0, slot = 0;
+		bool triggers[2] = {};
 		bool rawDown = false, wasDown = false, moved = false, sdlDown = false;
 		std::vector<int> lidFds;
-		PanelsOff nowOff = PanelsOff::None;
 		SysInfo sys;
 		int64_t sysAt = -100000;
 		int64_t osdFile = 0, osdSec = 0, osdNsec = 0;
+		int osdVolume = -1, mediaFd = -1;
+		Uint32 mediaAt = 0;
 		bool osdSeen = false;
 	};
 }

@@ -58,6 +58,27 @@ namespace ba
 		return s;
 	}
 
+	// Capital letter, for Latin, Greek and Cyrillic
+	inline uint32_t upper(uint32_t c)
+	{
+		if (c >= 'a' && c <= 'z') return c - 32;
+		if (c < 0xE0) return c;
+		if (c <= 0xFE) return c == 0xF7 ? c : c - 32;
+		if (c == 0xFF) return 0x178;
+		if (c <= 0x17F)
+		{
+			if (c == 0x131) return 'I';
+			if (c == 0x138 || c == 0x149 || c == 0x17F) return c;
+			bool odd = (c >= 0x139 && c <= 0x148) || c >= 0x179;	// here the small letters are the even ones
+			return (c & 1) != odd ? c - 1 : c;
+		}
+		if (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) return c - 32;
+		if (c >= 0x430 && c <= 0x44F) return c - 32;
+		if (c >= 0x450 && c <= 0x45F) return c - 80;
+		if (c >= 0x1E00 && c <= 0x1EFF && !(c >= 0x1E96 && c <= 0x1E9F)) return c & ~1u;
+		return c;
+	}
+
 	inline bool startsWith(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
 
 	inline std::string twoDigits(int n) { return n < 10 ? "0" + std::to_string(n) : std::to_string(n); }

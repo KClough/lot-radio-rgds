@@ -13,7 +13,7 @@ namespace ba
 	Fonts::~Fonts()
 	{
 		for (auto f : face) if (f) FT_Done_Face(f);
-		if (sans) FT_Done_Face(sans);
+		for (auto f : {sans, mono, heading}) if (f) FT_Done_Face(f);
 		if (lib) FT_Done_FreeType(lib);
 	}
 
@@ -21,11 +21,13 @@ namespace ba
 	{
 		static const char* files[Files] = {"Galmuri9Bitmap-Regular.ttf", "Galmuri11Bitmap-Regular.ttf", "Galmuri14Bitmap-Regular.ttf", "fusion-pixel-12px-proportional-zh_hans.ttf"};
 		if (FT_Init_FreeType(&lib)) return false;
-		if (FT_New_Face(lib, (dir + "/NotoSansCJKkr-Medium.otf").c_str(), 0, &sans))
-		{
-			SDL_Log("font: NotoSansCJKkr-Medium.otf");
-			return false;
-		}
+		// Close to the site's fonts (Helvetica Monospaced and Eurostile Bold Condensed), which are not free. See tools/make_fonts.py
+		for (auto f : {std::make_pair("NotoSansCJKkr-Medium.otf", &sans), {"GeistMono-Text.ttf", &mono}, {"Saira-Heading.ttf", &heading}})
+			if (FT_New_Face(lib, (dir + "/" + f.first).c_str(), 0, f.second))
+			{
+				SDL_Log("font: %s", f.first);
+				return false;
+			}
 		for (int i = 0; i < Files; i++)
 		{
 			// 갈무리는 파일에 든 비트맵을 쓰고, 중국어 글꼴은 12픽셀 격자에 맞춘 윤곽선이라 그 크기로만 그린다
@@ -118,19 +120,21 @@ namespace ba
 			missing = !has(f, c) && has(Font::Han, c);
 		}
 		// 한국어 목록의 한자는 갈무리에 있는 만큼 그대로 둔다
-		return missing || (han && lang() == Lang::Zh) ? (f == Font::Title ? Font::HanTitle : Font::Han) : f;
+		return missing || (han && false) ? (f == Font::Title ? Font::HanTitle : Font::Han) : f;
 	}
 
 	const Fonts::Glyph& Fonts::glyph(Font f, uint32_t cp, int size)
 	{
 		// 픽셀 글꼴은 원본 한 벌, 윤곽선 글꼴은 패널에서 실제로 그릴 크기마다 저장한다.
-		bool local = size && lang() == Lang::Zh && isHan(cp);
-		auto& c = size ? scaled[local ? -size : size] : cache[file(f)];
+		bool title = f == Font::Title;
+		auto& c = size ? scaled[title ? -size : size] : cache[file(f)];
 		auto it = c.find(cp);
 		if (it != c.end()) return it->second;
 		Glyph g;
-		FT_Face fc = size ? sans : face[file(f)];
+		FT_Face fc = !size ? face[file(f)] : title ? heading : mono;
 		FT_UInt gi = FT_Get_Char_Index(fc, cp);
+		bool own = size && gi;
+		if (size && !gi) gi = FT_Get_Char_Index(fc = sans, cp);
 		if (size && !gi && has(f, cp, true))
 		{
 			// 윤곽선 글꼴에 없는 글자(ł, ї, Њ 등)는 픽셀 글꼴의 글자를 같은 크기로 키워 쓴다
@@ -141,7 +145,6 @@ namespace ba
 			for (int i = 0; i < g.w * g.h; i++) g.bits[i] = p.bits[i / g.w / k * p.w + i % g.w / k];
 			return c[cp] = std::move(g);
 		}
-		if (local && gi) gi = simplified(gi);
 		if (size && FT_Set_Pixel_Sizes(fc, 0, size)) return c[cp] = g;
 		if (!gi && !size && f >= Font::Han) return c[cp] = glyph(Font::Body, cp);
 		if (!gi) gi = FT_Get_Char_Index(fc, 0x25A1);	// □
@@ -154,6 +157,7 @@ namespace ba
 			g.left = s->bitmap_left;
 			g.top = s->bitmap_top;
 			g.advance = (int)(s->advance.x >> 6);
+			if (own && title) g.advance -= (int)std::lround(size * 0.03);	// headings are set tight, as on the site
 			g.bits.resize(g.w * g.h);
 			for (int y = 0; y < g.h; y++)
 				for (int x = 0; x < g.w; x++)
@@ -297,8 +301,9 @@ namespace ba
 
 	const Fonts::Glyph& Canvas::glyph(Font f, uint32_t cp)
 	{
-		int size = f == Font::Small ? 17 : f == Font::Title ? 30 : 21;
-		return fonts.glyph(f, cp, modern ? (int)std::lround(size * scale) : 0);
+		if (cp == 0x267E) cp = 0x221E;		// the infinity of the emojis, as the plain one
+		int size = f == Font::Small ? 16 : f == Font::Title ? 38 : 19;
+		return fonts.glyph(f, modern ? upper(cp) : cp, modern ? (int)std::lround(size * scale) : 0);	// all capitals, as on the site
 	}
 
 	int Canvas::width(const std::string& s, Font f)
@@ -351,7 +356,7 @@ namespace ba
 
 	SDL_Texture* Canvas::textTexture(const std::string& s, Font f, int& w, int& h)
 	{
-		std::string key = std::string(1, (char)((!modern ? '0' : lang() == Lang::Zh ? 'A' : 'a') + (int)f)) + s;
+		std::string key = std::string(1, (char)((!modern ? '0' : false ? 'A' : 'a') + (int)f)) + s;
 		auto it = texts.find(key);
 		if (it != texts.end())
 		{
@@ -359,10 +364,10 @@ namespace ba
 			w = it->second.w; h = it->second.h;
 			return it->second.t;
 		}
-		// 위아래로 넉넉한 칸: 한글 윗선에서 6칸 위부터 아래 6칸까지
-		int pad = modern ? (int)std::ceil(10 * scale) : 6;
-		int above = modern ? glyph(f, 0xAC00).top : fonts.above(f);
-		int gh = (modern ? glyph(f, 0xAC00).h : fonts.height(f)) + pad * 2, gw = modern ? 6 : 2;
+		// 위아래로 넉넉한 칸: 윤곽선 글꼴은 대문자 높이가 기준
+		int pad = modern ? (int)std::ceil(14 * scale) : 6;
+		int above = modern ? glyph(f, 'H').top : fonts.above(f);
+		int gh = (modern ? glyph(f, 'H').h : fonts.height(f)) + pad * 2, gw = modern ? 6 : 2;
 		for (size_t i = 0; i < s.size();) gw += glyph(f, nextCodepoint(s, i)).advance;
 		gw = std::min(gw, 2000);
 		std::vector<uint32_t> bits(gw * gh, 0);
@@ -450,6 +455,14 @@ namespace ba
 		if (it == images.end()) return;
 		SDL_Rect d = px(r);
 		SDL_RenderCopy(ren, it->second.t, nullptr, &d);
+	}
+
+	bool Canvas::live(Rect r)
+	{
+		if (!liveOn) return false;
+		SDL_Rect d = px(r);
+		if (liveTex) SDL_RenderCopyEx(ren, liveTex, &livePart, &d, 0, nullptr, SDL_FLIP_VERTICAL);	// OpenGL's first row is the lowest
+		return true;
 	}
 
 	void Canvas::icon(int cx, int cy, int size)

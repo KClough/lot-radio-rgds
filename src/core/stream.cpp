@@ -134,6 +134,52 @@ namespace ba
 		return r;
 	}
 
+	std::string onlyVariant(const std::string& text, int maxHeight)
+	{
+		struct Part { std::string line; int variant; };
+		std::vector<Part> parts;
+		int n = 0, best = -1, bestH = 0;
+		bool uri = false;
+		for (size_t pos = 0; pos < text.size();)
+		{
+			size_t e = text.find('\n', pos);
+			std::string s = trim(text.substr(pos, e == std::string::npos ? e : e - pos));
+			pos = e == std::string::npos ? text.size() : e + 1;
+			if (s.empty()) continue;
+			if (startsWith(s, "#EXT-X-STREAM-INF:"))
+			{
+				std::string res = attr(s, "RESOLUTION");
+				size_t x = res.find('x');
+				int h = x == std::string::npos ? 0 : atoi(res.c_str() + x + 1);
+				bool better = h > 0 && (best < 0 || (h <= maxHeight ? bestH > maxHeight || h > bestH : h < bestH));
+				if (better) { best = n; bestH = h; }
+				parts.push_back({s, n});
+				uri = true;
+			}
+			else if (s[0] != '#' && uri) { parts.push_back({s, n++}); uri = false; }
+			else parts.push_back({s, -1});
+		}
+		std::string out;
+		for (auto& p : parts) if (best < 0 || p.variant < 0 || p.variant == best) out += p.line + "\n";
+		return out;
+	}
+
+	std::string soundOnlyUrl(const std::string& text, const std::string& base)
+	{
+		std::string first;
+		for (size_t pos = 0; pos < text.size();)
+		{
+			size_t e = text.find('\n', pos);
+			std::string s = trim(text.substr(pos, e == std::string::npos ? e : e - pos));
+			pos = e == std::string::npos ? text.size() : e + 1;
+			if (!startsWith(s, "#EXT-X-MEDIA:") || attr(s, "TYPE") != "AUDIO" || attr(s, "URI").empty()) continue;
+			std::string url = resolveUrl(base, attr(s, "URI"));
+			if (attr(s, "DEFAULT") == "YES") return url;
+			if (first.empty()) first = url;
+		}
+		return first;
+	}
+
 	std::string icyTitle(const std::string& p)
 	{
 		size_t a = p.find("StreamTitle='");

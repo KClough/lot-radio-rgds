@@ -69,15 +69,67 @@ namespace ba
 	{
 		for (int i = 0; i < CueCount; i++) sounds[i] = render((Cue)i);
 		voices.reserve(MaxVoices);
+		air.reset(new AirPlay([this](int16_t* out, int frames, int64_t at) {
+			std::lock_guard<std::mutex> l(mixLock);
+			blockAt = at;
+			if (source && cast) source->fill(out, frames);
+			blockAt = 0;
+			if (!cast) return;
+			ear.setDelay((AirPlayTarget::LeadMs + air->late()) / 1000.0);
+			ear.hear(out, frames);
+		}, [this] {
+			std::lock_guard<std::mutex> l(mixLock);
+			if (source && cast) source->cut();
+			if (cast) ear.forget();
+		}, [this](CastErr e) { lost(e); }));
 		thread = std::thread([this] { run(); });
 	}
 
 	void Speaker::close()
 	{
 		setSource(nullptr);
+		{ std::lock_guard<std::mutex> c(castLock); move(false); target = false; }
+		air.reset();
 		{ std::lock_guard<std::mutex> l(m); quit = true; }
 		cv.notify_all();
 		if (thread.joinable()) thread.join();
+	}
+
+	void Speaker::setAirPlay(const AirPlayTarget& t, bool now)
+	{
+		std::lock_guard<std::mutex> c(castLock);
+		if (!air) return;		// closed
+		target = !t.host.empty();
+		again();
+		if (target) air->setTarget(t, now);
+		if (now && streaming) direct(true);
+	}
+
+	void Speaker::move(bool toAir)
+	{
+		std::lock_guard<std::mutex> l(mixLock);
+		if (source) source->cut();
+		ear.forget();
+		if (!toAir) ear.setDelay(0);
+		cast = toAir;
+	}
+
+	void Speaker::flush()
+	{
+		std::lock_guard<std::mutex> c(castLock);
+		if (cast) air->start();
+	}
+
+	// The AirPlay thread calls it
+	void Speaker::lost(CastErr e)
+	{
+		std::lock_guard<std::mutex> c(castLock);
+		if (!cast || air->wanted()) return;		// switched or started again meanwhile
+		move(false);
+		gone = true;
+		why = e;
+		{ std::lock_guard<std::mutex> l(m); held = true; failed = false; }
+		cv.notify_all();
 	}
 
 	void Speaker::setSource(Source* s)
@@ -99,6 +151,16 @@ namespace ba
 
 	void Speaker::hold(bool on)
 	{
+		std::lock_guard<std::mutex> c(castLock);
+		streaming = on;
+		direct(on);
+	}
+
+	void Speaker::direct(bool on)
+	{
+		move(on && target && !gone);
+		if (cast) { air->start(); on = false; }		// the device is then only opened for menu sounds
+		else if (air) air->stop();
 		Route r = on ? route() : Route();
 		{
 			std::lock_guard<std::mutex> l(m);
@@ -116,6 +178,7 @@ namespace ba
 
 	bool Speaker::ready()
 	{
+		if (cast) return true;
 		std::unique_lock<std::mutex> l(m);
 		cv.wait(l, [&] { return !held || failed || quit || (device && !stale); });
 		return held && device && !stale;
@@ -210,7 +273,12 @@ namespace ba
 	{
 		memset(out, 0, frames * 4);
 		std::lock_guard<std::mutex> l(mixLock);
-		if (source) source->fill(out, frames);
+		if (!cast)
+		{
+			if (source) source->fill(out, frames);
+			ear.setDelay(behind);
+			ear.hear(out, frames);
+		}
 		for (Voice& v : voices)
 		{
 			int n = (int)std::min<size_t>(frames, v.pcm->size() - v.at);

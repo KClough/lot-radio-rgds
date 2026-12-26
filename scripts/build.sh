@@ -4,7 +4,7 @@ set -euo pipefail
 renice -n 10 $$ > /dev/null || true
 ARCH=${1:?x86_64 또는 aarch64}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${BA_BUILD:-/tmp/banana-air-build}/$ARCH/app
+OUT=${BA_BUILD:-/tmp/lot-radio-build}/$ARCH/app
 ARGS=(-DBA_DEPS="$ROOT/.deps/$ARCH" -DBA_FREETYPE="$(ls /usr/lib/$ARCH-linux-gnu/libfreetype.so.6)")
 if [ "$ARCH" = aarch64 ]; then
 	ARGS+=(-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++

@@ -36,10 +36,10 @@ namespace ba
 		unsigned simplified(unsigned glyph);		// 윤곽선 글꼴에서 간체 자형의 글리프. 따로 없으면 그대로
 	private:
 		FT_Library lib = nullptr;
-		FT_Face sans = nullptr;
+		FT_Face sans = nullptr, mono = nullptr, heading = nullptr;	// the smooth fonts. sans has what the other two lack
 		std::vector<std::unordered_map<uint16_t, uint16_t>> forms;	// 간체 자형으로 바꾸는 표. 차례로 거친다
 		bool formsRead = false;
-		std::unordered_map<int, std::unordered_map<uint32_t, Glyph>> scaled;	// 픽셀 크기마다. 간체 자형은 음수 크기에 둔다
+		std::unordered_map<int, std::unordered_map<uint32_t, Glyph>> scaled;	// 픽셀 크기마다. 제목 글꼴은 음수 크기에 둔다
 		static constexpr int Files = 4;
 		static int file(Font f) { return f < Font::Han ? (int)f : 3; }
 		FT_Face face[Files] = {};
@@ -74,6 +74,11 @@ namespace ba
 		// '#'이 칠하는 칸인 픽셀 그림. 가운데 좌표를 받는다
 		void pixels(const char* const* rows, int cx, int cy, Color c, int scale = 1);
 		void image(const std::string& name, Rect r);
+		// A picture that OpenGL draws and that changes all the time: the visuals. Off: live() draws nothing and returns false
+		void setLive(bool on, SDL_Texture* t, SDL_Rect part) { liveOn = on; liveTex = t; livePart = part; }
+		bool hasLive() const { return liveOn; }
+		bool live(Rect r);
+		SDL_Renderer* renderer() const { return ren; }
 		void icon(int cx, int cy, int size);		// 크기에 맞는 원본을 골라 정수배로
 		void video(const Picture& p, bool fresh, Rect area, bool cover = false);		// cover: 비율을 지키며 area를 채우고 넘치는 쪽을 자른다
 		void bars(int x, int base, int n, float level, Color on, Color off, bool mirror);
@@ -95,6 +100,9 @@ namespace ba
 		struct TextEntry { SDL_Texture* t; int w, h; unsigned used; };
 		std::unordered_map<std::string, TextEntry> texts;
 		unsigned tick = 0;
+		bool liveOn = false;
+		SDL_Texture* liveTex = nullptr;
+		SDL_Rect livePart{};
 		SDL_Texture* yuv = nullptr;
 		int yuvW = 0, yuvH = 0;
 	};

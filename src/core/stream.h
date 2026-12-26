@@ -22,6 +22,10 @@ namespace ba
 	};
 	// 화질이 여러 개면 maxHeight 이하에서 가장 좋은 것을 고른다. 모두 넘으면 가장 낮은 것
 	SubPlaylist readSubPlaylist(const std::string& text, const std::string& base, int maxHeight);
+	// The same quality list with only the best video up to maxHeight left (or the lowest, if all are higher)
+	std::string onlyVariant(const std::string& text, int maxHeight);
+	// The address of the sound alone, when a quality list has it. Empty otherwise
+	std::string soundOnlyUrl(const std::string& text, const std::string& base);
 	bool looksLikePlaylist(const std::string& head);
 
 	// ICY 메타데이터에서 곡 제목. 없거나 UTF-8이 아니면 빈 문자열

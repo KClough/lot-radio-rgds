@@ -1,0 +1,15 @@
+#pragma once
+#include "app.h"
+#include "ui/canvas.h"
+
+namespace ba
+{
+	void setAccent(uint32_t color, uint32_t ink);	// ink: text on the color
+	Color accentColor();
+	Color inkColor();		// text on it
+	void drawHints(Canvas& c, const std::vector<std::pair<const char*, const char*>>& list);
+	void drawSoundButton(Canvas& c, const Sound& s, Rect r, bool named);
+	void drawSoundPage(Canvas& c, const Sound& s);
+	void drawTop(Canvas& c, const App& app, const Player& player, bool fresh, const SysInfo& sys);
+	void drawBottom(Canvas& c, const App& app);
+}

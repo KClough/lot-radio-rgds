@@ -35,15 +35,32 @@ namespace ba
 		return colon == std::string::npos ? url : lower(url.substr(0, colon)) + url.substr(colon);	// FFmpeg는 HTTPS://를 모른다
 	}
 
-	void netOptions(const std::string& caFile, const Channel& ch, AVDictionary** o)
+	void netOptions(const std::string& caFile, AVDictionary** o)
 	{
 		av_dict_set(o, "tls_verify", "1", 0);
 		if (!caFile.empty()) av_dict_set(o, "ca_file", caFile.c_str(), 0);
 		// 화면이 정한 제한(첫 출력 12초, 멈춤 10초)이 먼저다. 이것은 버려진 연결이 남지 않게 하는 안전장치다
 		av_dict_set(o, "rw_timeout", "15000000", 0);
-		if (ch.agent.empty()) av_dict_set(o, "user_agent", "BananaAir/" BA_VERSION, AV_DICT_DONT_OVERWRITE);
-		else av_dict_set(o, "user_agent", ch.agent.c_str(), 0);
-		if (!ch.referrer.empty()) av_dict_set(o, "referer", ch.referrer.c_str(), 0);
+		av_dict_set(o, "user_agent", "LotRadio-RGDS/" LR_VERSION, AV_DICT_DONT_OVERWRITE);
+	}
+
+	const char* errText(Err e)
+	{
+		switch (e)
+		{
+		case Err::None: return "";
+		case Err::Network: return "No connection. Check Wi-Fi.";
+		case Err::Timeout: return "The server did not answer in time.";
+		case Err::Stalled: return "The stream stopped sending.";
+		case Err::Ended: return "The stream ended.";
+		case Err::Denied: return "The server refused the request.";
+		case Err::NotFound: return "Not found on the server.";
+		case Err::Unsupported: return "This cannot be played.";
+		case Err::BadAddress: return "The address is not valid.";
+		case Err::Tls: return "Secure connection failed. Check the clock.";
+		case Err::Audio: return "The sound device is not available.";
+		}
+		return "";
 	}
 
 	Err netError(int e)

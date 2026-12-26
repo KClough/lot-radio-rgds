@@ -1,112 +1,51 @@
-<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="README.zh-CN.md">简体中文</a></p>
+# The Lot Radio for the RG DS Plus
 
-<h1 align="center"><img src="docs/banner/banner.svg" width="100%" alt="Banana Air, TV and radio for BananaOS"></h1>
+An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradio.com/): the live video on the top screen, and the archive of DJ sets on the bottom one. It is not made or endorsed by The Lot Radio.
 
-<p align="center">
-  <a href="https://github.com/ievy3/Banana-Air/releases/latest"><img src="https://img.shields.io/github/v/release/ievy3/Banana-Air?label=release&amp;labelColor=1f3b47&amp;color=ffce5f" alt="Latest release"></a>
-  <a href="https://github.com/ievy3/Banana-Air/releases"><img src="https://img.shields.io/github/downloads/ievy3/Banana-Air/total?label=downloads&amp;labelColor=1f3b47&amp;color=ffce5f" alt="Downloads from GitHub"></a>
-  <a href="https://github.com/Bananalinux/BananaLinux"><img src="https://img.shields.io/badge/BananaOS-tested%20on%200.8.1-ffce5f?labelColor=1f3b47" alt="Tested on BananaOS 0.8.1"></a>
-  <a href="#tested-on"><img src="https://img.shields.io/badge/for-RG%20DS%20%C2%B7%20RG%20DS%20Plus-ffce5f?labelColor=1f3b47" alt="For the RG DS and the RG DS Plus"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ffce5f?labelColor=1f3b47" alt="License: MIT"></a>
-</p>
+- **Live:** the video stream, what is on air and what comes next.
+- **Sets:** the whole archive, newest or oldest first. Pause, jump by 30 seconds, drag the bar, or go from track to track.
+- **Shows, Artists:** the names from A to Z, and the sets of each. Drag along the letters at the side to get far quickly.
+- **Search:** sets, shows and artists, with a keyboard on the bottom screen for touch or buttons. X opens it from any list. The numbers next to Sets, Shows and Artists appear while typing.
+- **Visuals:** MilkDrop visuals that move with the music instead of the video, for Live and for sets. A new one comes every 25 seconds. Only the sound is fetched while they are on, which saves data and battery; when the video is turned on again the sound goes on, and the picture follows after a few seconds. The choice is remembered.
+- **Sound output:** this device, an AirPlay speaker on the same Wi-Fi, or Bluetooth. X on the Live tab or in a set opens the choice. Left, Right or the volume buttons set the volume of the speaker or headphones.
+  - **AirPlay:** the choice is kept. The picture waits for the speaker, so sound and picture start about three seconds after Play. The volume is the speaker's own, up to 100%. Speakers that ask for a code, such as Apple TV, do not work.
+  - **Bluetooth:** headphones and speakers are found, paired and connected from the list; put a new one in pairing mode first. If Bluetooth is off, the app asks before turning it on, and it then stays on in BananaOS. The picture waits for the headphones' delay. Their own buttons work too: play and pause, and in a set the next and previous track. "This device's speaker" disconnects them.
+- **Calendar:** the programme day by day, about two weeks back and two ahead, in New York time.
 
-<p align="center"><strong>Internet TV and radio on your RG DS or RG DS Plus.</strong><br>An app for BananaOS: the broadcast on the top screen, your channels on the bottom one.</p>
-
-<p align="center"><a href="https://github.com/ievy3/Banana-Air/releases/latest"><strong>Download</strong></a> · <a href="#install">Install</a> · <a href="docs/guide.md">User guide</a> · <a href="docs/BUILD.md">Build</a></p>
-
-<p align="center">
-  <a href="docs/img/watch.png"><img src="docs/img/watch.png" width="48%" alt="Watching TV: the picture on the top screen, the volume and the buttons on the bottom one"></a>
-  <a href="docs/img/radio.png"><img src="docs/img/radio.png" width="48%" alt="Listening to the radio: a pixel-art lighthouse, the station and the song on the top screen, the volume and the buttons on the bottom one"></a>
-</p>
-
-<p align="center"><sub>Watching TV (left) and listening to the radio (right). The channels in the pictures are made up, and the TV picture is the app's own artwork.</sub></p>
-
-<details><summary>The channel list, picking a country, and the five themes</summary>
-
-<p align="center">
-  <a href="docs/img/browse.png"><img src="docs/img/browse.png" width="48%" alt="The channel list on the bottom screen while TV plays on the top one"></a>
-  <a href="docs/img/countries.png"><img src="docs/img/countries.png" width="48%" alt="Picking a country to load its TV list"></a>
-</p>
-<p align="center"><a href="docs/img/themes.png"><img src="docs/img/themes.png" width="100%" alt="The five themes: Night Voyage, Coffeehouse Dial, Wave Club, Black and White"></a></p>
-</details>
-
-Pick a channel on the bottom screen and it plays on the top one. You can keep looking through your channels while it plays: nothing changes until you choose another one. TV and radio share one list and the same buttons, and everything also works by touch.
-
-**The app comes without any channels.** You add your own, or load a public list for a country.
-
-## What it does
-
-**Watching and listening**
-
-- **TV and radio in one app.** It plays HLS streams for TV, and MP3 and AAC stations for radio, with the song title when the station sends one.
-- **Fill screen.** Wide TV can fill the 4:3 screen without bands. The picture keeps its shape, and ↑ switches back.
-- **It reconnects by itself** when a stream drops, up to two times, and tells you why if it can't.
-- **Screen off and a sleep timer** for listening in bed.
-
-**Finding channels**
-
-- **TV and radio lists by country**, from [iptv-org](https://github.com/iptv-org/iptv) and [Radio Browser](https://www.radio-browser.info). Pick a country and the list is downloaded.
-- **Add channels from your phone.** Scan the QR code, then paste an address or upload an M3U file. Nothing to install on the phone.
-- **Or copy M3U files to the SD card** yourself. The app never changes them.
-- **Search as you type**, also by Korean first consonants and by pinyin initials.
-- **Favorites, recent channels and groups.**
-
-**Made for the handheld**
-
-- **In English, Korean and Simplified Chinese.**
-- **Five themes:** three in pixel art, and a plain black and a plain white one.
-- **Updates from inside the app.** It tells you when there is a new version, and installs it when you say so.
-- **Its own volume**, separate from the device's, and menu sounds with their own volume that stay silent while a channel is on.
-
-## Install
-
-You need an RG DS or RG DS Plus with BananaOS, Wi-Fi, and about 40 MB free on the card (100 MB to update from inside the app).
-
-1. Download the ZIP from the [latest release](https://github.com/ievy3/Banana-Air/releases/latest).
-2. Unzip it into the top folder of the SD card that holds BananaOS, the one with the `roms` and `banana` folders in it.
-3. Open **Banana Air** from **Apps**, and press A on the first screen to add channels.
-
-To update, open **START → Settings → Updates and credits** in the app. Version 0.1.0 can't do this yet: unzip the new version over it once. Your channels, favorites and settings are in `banana/air` and stay as they are. How to uninstall is in the [user guide](docs/guide.md#uninstalling).
-
-## Buttons
-
-| Button | Channel list | Player |
+| Button | Lists | A set |
 | --- | --- | --- |
-| ↑ ↓ | Move one row | ↑: fill the screen / original size |
-| ← → | Move six rows | App volume |
-| A | Play the selected channel | Stop, or start again |
-| B | Quit (asks first) | Back to the list |
-| X | Favorite the selected channel | Favorite the current channel |
-| Y | Choose a group | Choose a group |
-| L / R | Switch tabs | Previous / next channel |
-| SELECT | Go to the player | Go to the list |
-| START | Menu | Menu |
+| A | Open or play (Live: play or stop) | Pause, play |
+| B | Back, or close (asks first) | Back to the list |
+| Up, Down | Move | Scroll the tracks |
+| Left, Right | Sets: move five. Names: letter. Calendar: day | 30 seconds back, on |
+| L, R | Previous, next tab | Previous, next track (5 minutes without a track list) |
+| Y | Sets: order. Live: fill the screen | Fill the screen |
+| L2 | Visuals or video, while something plays | The same |
+| R2 | Next visual | The same |
+| X | Lists: search. Live: sound output | Sound output |
+| Start | Pause or play what is on | Pause, play |
+| Select | Go to the set that is on | Back to the list |
 
-Search, the sleep timer, the phone page and what the error messages mean are explained in the [user guide](docs/guide.md).
+Everything also works by touch. The accent color is the one picked in BananaOS (Settings, or its theme), read when the app starts. The log is `banana/lotradio/log.txt` on the card.
 
-## Tested on
+The site has no public API: the app sends the same requests as its pages (see `src/core/lot.h`). A redesign of the site can stop the archive from loading.
 
-| Handheld | BananaOS | Banana Air | What was checked |
-| --- | --- | --- | --- |
-| RG DS | 0.8.1 | up to test version 0.0.18, the same program as 0.1.0. Updating from inside the app is not checked | Both screens, buttons, touch, a few real TV and radio streams, a country's radio list, fill screen, screen off, quitting |
-| RG DS Plus | 0.8.1 | 0.1.0, and updating in 0.1.1 | Both screens, buttons, touch, a few real TV and radio streams, country lists, fill screen, the five themes, the phone page, menu sounds, updating from inside the app, quitting |
+Not in this version: favorites and accounts. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
 
-This was done over the network by a script, at volume 0 and for a few minutes at a time. Some of it was checked in earlier test versions. **Still to be checked by a person:** the sound itself, headphones and Bluetooth, the phone page on a real phone, longer playback, battery use, and closing the lid. The full record is in the [test results](docs/TEST-RESULTS.md).
+## Building
 
-Something doesn't work? Please [open an issue](https://github.com/ievy3/Banana-Air/issues) with your handheld and BananaOS version. The file `banana/air/log.txt` on the card helps too: it names channels by their ID but contains no stream addresses.
+Everything runs in Docker on an arm64 computer, such as a Mac with Apple silicon.
 
-## Good to know
+1. Put these files into `.deps/dl`. Their hashes are in `scripts/deps.sha256`.
+   - [SDL2 2.32.10](https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz) (for linking only)
+   - [FFmpeg 7.1.3](https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz)
+   - [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2)
+   - [projectM 4.1.8](https://github.com/projectM-visualizer/projectm/releases/download/v4.1.8/libprojectM-4.1.8.tar.gz)
+2. `docker/run.sh scripts/build-deps.sh aarch64` builds the libraries into `.deps/aarch64`.
+3. Build `cliairplay`, the AirPlay sender, as described in `packaging/licenses/cliairplay-build.sh`, and put it into `.deps/aarch64/bin`.
+4. `docker/run.sh` builds the app and runs its tests.
+5. `docker/run.sh scripts/package.sh` makes the ZIP in `dist/`. Unzip it into the top folder of the BananaOS card.
 
-- **The public lists are not from broadcasters.** iptv-org and Radio Browser collect addresses that their users found. Some channels don't play, some only open in their own country, and for some it isn't clear whether the broadcaster allows the address. Watch and listen only to what you are allowed to use.
-- **What you play is not reported** to either of them. The app only downloads the list you choose.
-- **When it starts, the app asks GitHub whether there is a new version.** You can turn that off in Settings. Nothing is downloaded until you choose it.
-- **No DRM and no accounts.** Channels that need either won't play.
-- **Up to 720p.** If a channel offers several qualities, the app picks the best one up to 720p. A channel that comes only in 1080p may stutter. If a server takes longer than 12 seconds to send a first picture, the channel doesn't open.
-- **There is no TV guide and no recording**, and closing the lid or leaving the app stops the channel.
-- **The phone page is not encrypted.** It works only while the QR code is on the screen. Use it on your own Wi-Fi.
+## Credits
 
-## License and credits
-
-Banana Air is made by [Noctil Patchworks (@ievy3)](https://github.com/ievy3) and is under the [MIT License](LICENSE). You may use, change and share it as long as the copyright and license notice stays with it.
-
-It includes FFmpeg (LGPL 3.0 or later), Mbed TLS (Apache 2.0), a QR code generator (MIT), country names from Unicode CLDR (Unicode License v3), and the fonts Galmuri, Fusion Pixel and Noto Sans CJK KR (SIL Open Font License 1.1). Each keeps its own license: see the [list of included software and fonts](packaging/licenses/NOTICE.txt).
+Built on the player, drawing and platform code of [Banana Air](https://github.com/ievy3/Banana-Air) by Noctil Patchworks (MIT License). Included software and fonts: `packaging/licenses/NOTICE.txt`.

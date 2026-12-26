@@ -33,19 +33,27 @@ The site has no public API: the app sends the same requests as its pages (see `s
 
 Not in this version: favorites and accounts. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
 
+## Install
+
+You need an RG DS Plus with BananaOS, Wi-Fi, and about 60 MB free on the card. The original RG DS may work too, but nobody has tried it.
+
+1. Download the file ending in `-rgds.zip` from the [latest release](https://github.com/KClough/lot-radio-rgds/releases/latest).
+2. Unzip it into the top folder of the SD card that holds BananaOS, the one with the `roms` and `banana` folders in it. To update, close the app first and let it replace the files.
+3. Open **The Lot Radio** from **Apps**.
+
 ## Building
 
-Everything runs in Docker on an arm64 computer, such as a Mac with Apple silicon.
+GitHub builds, tests and packages every change (`.github/workflows/build.yml`). The ZIP of each build is kept for 30 days under **Actions**.
 
-1. Put these files into `.deps/dl`. Their hashes are in `scripts/deps.sha256`.
-   - [SDL2 2.32.10](https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz) (for linking only)
-   - [FFmpeg 7.1.3](https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz)
-   - [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2)
-   - [projectM 4.1.8](https://github.com/projectM-visualizer/projectm/releases/download/v4.1.8/libprojectM-4.1.8.tar.gz)
-2. `docker/run.sh scripts/build-deps.sh aarch64` builds the libraries into `.deps/aarch64`.
-3. Build `cliairplay`, the AirPlay sender, as described in `packaging/licenses/cliairplay-build.sh`, and put it into `.deps/aarch64/bin`.
+To make a release: put the new number into `VERSION`, write `docs/releases/<version>.md`, and push a tag such as `v0.3.0`.
+
+To build it yourself: everything runs in Docker on an arm64 computer, such as a Mac with Apple silicon.
+
+1. `docker/run.sh scripts/get-deps.sh` downloads the sources of SDL2, FFmpeg, Mbed TLS and projectM, and checks them against `scripts/deps.sha256`.
+2. `docker/run.sh scripts/build-deps.sh aarch64` builds them into `.deps/aarch64`.
+3. `docker/run.sh scripts/build-sender.sh` builds `cliairplay`, the AirPlay sender.
 4. `docker/run.sh` builds the app and runs its tests.
-5. `docker/run.sh scripts/package.sh` makes the ZIP in `dist/`. Unzip it into the top folder of the BananaOS card.
+5. `docker/run.sh scripts/package.sh` makes the ZIP in `dist/`.
 
 ## Credits
 

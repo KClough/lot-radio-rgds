@@ -1,0 +1,74 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag, VERSION and release notes agree
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but VERSION says $(cat VERSION)"; exit 1; }
+          [ -s "docs/releases/$(cat VERSION).md" ] || { echo "::error::docs/releases/$(cat VERSION).md is missing"; exit 1; }
+      - name: Libraries from an earlier build
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-${{ hashFiles('docker/Dockerfile', 'scripts/get-deps.sh', 'scripts/build-deps.sh', 'scripts/build-sender.sh', 'scripts/deps.sha256', 'packaging/projectm-fbo.patch') }}
+      - name: Build the libraries and the AirPlay sender
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          docker/run.sh scripts/get-deps.sh
+          docker/run.sh scripts/build-deps.sh aarch64
+          docker/run.sh scripts/build-sender.sh
+      - name: Build the app and run its tests
+        run: docker/run.sh
+      - name: Package
+        run: docker/run.sh scripts/package.sh
+      - name: Start the packaged app without a network
+        run: DOCKER_ARGS="--network none" docker/run.sh bash tests/package_test.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lot-Radio-rgds
+          path: |
+            dist/*.zip
+            .deps/dl/ffmpeg-*.tar.xz
+            .deps/dl/libprojectM-*.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lot-Radio-rgds
+          path: files
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(cat VERSION); zip=files/dist/Lot-Radio-v$v-rgds.zip
+          { cat "docs/releases/$v.md"; printf '\n**Installer SHA-256**  \n`%s`\n' "$(sha256sum "$zip" | cut -d' ' -f1)"; } > notes.md
+          title=$(sed -n '1s/^<!-- title: \(.*\) -->$/\1/p' "docs/releases/$v.md")
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "${title:-The Lot Radio $v}" --notes-file notes.md "$zip" files/.deps/dl/*

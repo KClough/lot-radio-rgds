@@ -16,7 +16,7 @@ namespace ba
 	void App::start(int64_t now)
 	{
 		sound.onMove = [this] { opened = lastTick; };		// time for it to begin before the stream counts as stuck
-		sound.start(now);
+		sound.start();
 		askLive(now);
 		loadMore(all, false);
 		playLive(now);
@@ -733,7 +733,7 @@ namespace ba
 
 	void App::suspend(int64_t now)
 	{
-		sound.again();		// it was lost only because of the sleep
+		sound.slept();
 		holdAt = touchAt = 0;
 		if (isLive) { if (active()) stop(); return; }
 		if (!active()) return;

@@ -18,6 +18,7 @@ namespace ba
 		bool operator==(const Receiver& o) const { return id == o.id && name == o.name && host == o.host && txt == o.txt && port == o.port; }
 	};
 	bool validHost(const std::string& s);			// a dotted IPv4 address
+	std::string networkOf(const std::string& status);	// the Wi-Fi name in wpa_supplicant's STATUS, "" unless connected
 
 	enum class CastErr { None, Lost, Code };		// Code: the speaker wants a pairing code or a password
 
@@ -34,6 +35,7 @@ namespace ba
 		virtual CastErr trouble() = 0;				// once after the sound has come back to this device by itself
 		virtual void again() = 0;					// a lost speaker may be tried once more, from the next stream on
 		virtual void volume(int percent) = 0;		// of the AirPlay speaker
+		virtual std::string network() = 0;			// the Wi-Fi this device is on, "" while there is none
 	};
 
 	// Puts mDNS answers together. No sockets, so it can be tested

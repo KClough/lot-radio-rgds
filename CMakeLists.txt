@@ -23,7 +23,7 @@ target_link_libraries(core-test core)
 add_executable(sound-test tests/sound_test.cpp)
 target_link_libraries(sound-test core)
 
-add_executable(lot-radio src/main.cpp src/app/app.cpp src/app/sound_view.cpp src/app/views.cpp src/app/visual_show.cpp src/platform/platform.cpp src/player/airplay.cpp src/player/bluetooth.cpp src/player/ffplayer.cpp src/player/mdns.cpp src/player/net.cpp src/player/outputs.cpp src/player/site.cpp src/player/speaker.cpp src/ui/canvas.cpp src/ui/visualizer.cpp)
+add_executable(lot-radio src/main.cpp src/app/app.cpp src/app/sound_view.cpp src/app/views.cpp src/app/visual_show.cpp src/platform/platform.cpp src/player/airplay.cpp src/player/bluetooth.cpp src/player/ffplayer.cpp src/player/mdns.cpp src/player/net.cpp src/player/outputs.cpp src/player/site.cpp src/player/speaker.cpp src/player/wifi.cpp src/ui/canvas.cpp src/ui/visualizer.cpp)
 target_compile_definitions(lot-radio PRIVATE LR_VERSION="${LR_VERSION}")
 target_include_directories(lot-radio PRIVATE ${BA_DEPS}/include ${BA_DEPS}/include/SDL2 /usr/include/freetype2)
 # SDL2 and FreeType are BananaOS's own, FFmpeg is shipped with the app
@@ -53,7 +53,7 @@ add_custom_target(assets ALL DEPENDS ${CMAKE_BINARY_DIR}/share/.stamp)
 add_dependencies(lot-radio assets)
 
 # Measures picture against sound, see tests/sync_test.cpp
-add_executable(sync-test EXCLUDE_FROM_ALL tests/sync_test.cpp src/player/airplay.cpp src/player/ffplayer.cpp src/player/mdns.cpp src/player/net.cpp src/player/outputs.cpp src/player/speaker.cpp)
+add_executable(sync-test EXCLUDE_FROM_ALL tests/sync_test.cpp src/player/airplay.cpp src/player/ffplayer.cpp src/player/mdns.cpp src/player/net.cpp src/player/outputs.cpp src/player/speaker.cpp src/player/wifi.cpp)
 target_include_directories(sync-test PRIVATE ${BA_DEPS}/include ${BA_DEPS}/include/SDL2)
 target_link_libraries(sync-test core ${BA_DEPS}/lib/libavformat.so.61 ${BA_DEPS}/lib/libavcodec.so.61 ${BA_DEPS}/lib/libswscale.so.8
 	${BA_DEPS}/lib/libswresample.so.5 ${BA_DEPS}/lib/libavutil.so.59 ${BA_SDL} Threads::Threads ${CMAKE_DL_LIBS})

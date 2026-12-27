@@ -91,6 +91,21 @@ namespace ba
 		return (strtoull(field("flags").c_str(), nullptr, 16) & 0x208) || field("pw") == "true" || field("pw") == "1";
 	}
 
+	std::string networkOf(const std::string& status)
+	{
+		std::string name;
+		bool connected = false;
+		for (size_t at = 0; at < status.size();)
+		{
+			size_t e = std::min(status.find('\n', at), status.size());
+			std::string l = status.substr(at, e - at);
+			at = e + 1;
+			if (l.rfind("ssid=", 0) == 0) name = l.substr(5);
+			if (l == "wpa_state=COMPLETED") connected = true;
+		}
+		return connected ? name : "";
+	}
+
 	bool validHost(const std::string& s)
 	{
 		unsigned a, b, c, d;

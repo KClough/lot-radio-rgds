@@ -1,4 +1,5 @@
 #include "outputs.h"
+#include "wifi.h"
 #include <unistd.h>
 
 namespace ba
@@ -27,11 +28,13 @@ namespace ba
 			CastErr trouble() override { return speaker->trouble(); }
 			void again() override { speaker->again(); }
 			void volume(int percent) override { speaker->setVolume(percent); }
+			std::string network() override { return wifi.network(); }
 		private:
 			std::shared_ptr<Speaker> speaker;
 			const std::string sender;
 			const bool able;
 			std::unique_ptr<MdnsBrowser> browser;
+			Wifi wifi;
 		};
 	}
 

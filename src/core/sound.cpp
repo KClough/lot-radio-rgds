@@ -8,7 +8,7 @@
 
 namespace ba
 {
-	namespace { constexpr int64_t SeekSpeaker = 15000, LookPatience = 5000; }
+	namespace { constexpr int64_t SeekSpeaker = 15000, LookPatience = 5000; constexpr int64_t ForgetAfter = 5000; constexpr size_t MostKept = 20; }
 
 	void Sound::load()
 	{
@@ -16,21 +16,32 @@ namespace ba
 		std::string text((std::istreambuf_iterator<char>(f)), {});
 		Json j;
 		if (!Json::parse(text, j)) return;
-		Receiver r;
-		r.id = j["id"].str();
-		r.name = j["name"].str();
-		r.host = j["host"].str();
-		r.txt = j["txt"].str();
-		r.port = j["port"].num(0);
 		// "volume" is from when 100% was half of the speaker's scale: as loud as before, not twice as loud
 		vol = std::max(0, std::min(100, j["level"].num(j["volume"].num(2 * vol) / 2)));
-		if (!r.id.empty() && !r.name.empty() && validHost(r.host) && r.port > 0 && r.port < 65536) { chosen = r; on = out.usable() && j["airplay"].boolean(false); }
+		// A file from before has one speaker and not its network. It is not used: it may be from another one
+		for (auto& e : j["speakers"].a)
+		{
+			Receiver r;
+			r.id = e["id"].str();
+			r.name = e["name"].str();
+			r.host = e["host"].str();
+			r.txt = e["txt"].str();
+			r.port = e["port"].num(0);
+			std::string n = e["network"].str();
+			if (!n.empty() && !r.id.empty() && !r.name.empty() && validHost(r.host) && r.port > 0 && r.port < 65536 && kept.size() < MostKept) kept.emplace_back(n, r);
+		}
 	}
 
 	void Sound::save() const
 	{
-		Json j = Json::object();
-		j.set("airplay", on).set("level", vol).set("id", chosen.id).set("name", chosen.name).set("host", chosen.host).set("port", chosen.port).set("txt", chosen.txt);
+		Json j = Json::object(), all = Json::array();
+		for (auto& k : kept)
+		{
+			Json e = Json::object();
+			e.set("network", k.first).set("id", k.second.id).set("name", k.second.name).set("host", k.second.host).set("port", k.second.port).set("txt", k.second.txt);
+			all.a.push_back(e);
+		}
+		j.set("level", vol).set("speakers", all);
 		std::string tmp = path + ".new";
 		{
 			std::ofstream f(tmp);
@@ -41,26 +52,71 @@ namespace ba
 		if (rename(tmp.c_str(), path.c_str())) remove(tmp.c_str());
 	}
 
-	void Sound::start(int64_t now)
+	void Sound::start()
 	{
 		if (!usable()) return;
 		load();
 		out.volume(vol);
-		if (!on) return;
-		out.choose(&chosen, false);
-		seekUntil = now + SeekSpeaker;		// its address may have changed
 	}
 
-	void Sound::choose(const Receiver* r)
+	void Sound::use(const Receiver* r, bool now)
 	{
 		on = r;
 		if (r) chosen = *r;
 		lost = false;
-		note.clear();
 		seekUntil = 0;
-		out.choose(r ? &chosen : nullptr, true);
-		if (onMove) onMove();
+		dirty = true;
+		out.choose(r ? &chosen : nullptr, now);
+	}
+
+	void Sound::keep()
+	{
+		if (net.empty()) return;
+		kept.erase(std::remove_if(kept.begin(), kept.end(), [&](const std::pair<std::string, Receiver>& k) { return k.first == net; }), kept.end());
+		if (on) kept.emplace_back(net, chosen);
+		if (kept.size() > MostKept) kept.erase(kept.begin());
 		save();
+	}
+
+	void Sound::choose(const Receiver* r)
+	{
+		note.clear();
+		use(r, true);
+		if (onMove) onMove();
+		forgetAt = 0;
+		picked = net.empty();
+		keep();
+	}
+
+	void Sound::arrived(int64_t now)
+	{
+		bool first = !begun;
+		begun = true;
+		home = net;
+		if (picked) { picked = false; keep(); return; }
+		const Receiver* r = nullptr;
+		for (auto& k : kept) if (k.first == net) r = &k.second;
+		if (!first && onBlue()) r = nullptr;		// headphones that are playing stay
+		if (!out.usable() || (!r && !on)) return;
+		if (!r) say(std::string("Playing ") + (bt.audio.empty() ? "here" : "on " + bt.audioName) + ": " + chosen.name + " is on another Wi-Fi", now, 6000);
+		use(r, true);
+		if (r) seekUntil = now + SeekSpeaker;		// its address may have changed
+		if (onMove) onMove();
+	}
+
+	void Sound::giveUp(int64_t now)
+	{
+		use(nullptr, false);		// the sound is here already
+		// If the network goes too, as before a sleep, it was not the speaker that left. It is then kept for the next time
+		forgetAt = net.empty() ? 0 : now + ForgetAfter;
+	}
+
+	void Sound::slept()
+	{
+		forgetAt = 0;
+		net.clear();
+		if (!on) home.clear();		// what was lost only because of the sleep comes back
+		again();
 	}
 
 	void Sound::again()
@@ -331,13 +387,22 @@ namespace ba
 	{
 		if (!usable()) return false;
 		tickBlue(now);
+		std::string n = out.network();
+		if (n != net)
+		{
+			net = n;
+			forgetAt = 0;
+			if (!net.empty() && net != home) arrived(now);
+		}
 		CastErr e = out.trouble();
 		if (e != CastErr::None && on)
 		{
-			lost = true;
 			say((onBlue() ? "Playing on " + bt.audioName : std::string("Playing here")) + ": " + chosen.name + (e == CastErr::Code ? " wants a code" : " is not answering"), now, 6000);
-			seekUntil = now + SeekSpeaker;
+			// While it is looked for, it may still turn up at a new address
+			if (e == CastErr::Lost && now < seekUntil) lost = true; else giveUp(now);
 		}
+		if (lost && now >= seekUntil) giveUp(now);
+		if (forgetAt && now >= forgetAt) { forgetAt = 0; keep(); }
 		bool want = pg == Page::Speakers || now < seekUntil;
 		if (want != looking) { looking = want; lookSince = now; out.look(want); }
 		bool l = looking && now - lookSince > LookPatience;
@@ -366,7 +431,7 @@ namespace ba
 				if (moved) lost = false;
 				if (moved || !lost) out.choose(&chosen, moved);
 				if (moved && onMove) onMove();
-				save();
+				keep();
 			}
 		}
 		bool d = dirty;

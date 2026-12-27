@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <deque>
 #include <fstream>
+#include <memory>
 #include <unistd.h>
 
 using namespace ba;
@@ -95,7 +96,7 @@ struct FakeOutputs : IOutputs
 	std::vector<Receiver> list;
 	bool can = true, looking = false, fresh = false, cast = false, moved = false;
 	int chosen = 0, agains = 0, level = -1;
-	std::string host;
+	std::string host, wifi = "Home";
 	CastErr bad = CastErr::None;
 	bool usable() const override { return can; }
 	void look(bool on) override { looking = on; }
@@ -105,6 +106,7 @@ struct FakeOutputs : IOutputs
 	CastErr trouble() override { CastErr e = bad; bad = CastErr::None; return e; }
 	void again() override { agains++; }
 	void volume(int percent) override { level = percent; }
+	std::string network() override { return wifi; }
 	void answer(std::initializer_list<const char*> names)
 	{
 		list.clear();
@@ -125,7 +127,7 @@ static void testSound()
 		s.onMove = [&] { moves++; };
 		auto run = [&](int ms) { for (int i = 0; i < ms; i += 50) s.tick(now += 50); };
 		auto tap = [&](int x, int y) { s.touch(Touch::Down, x, y, now); s.touch(Touch::Up, x, y, now); };
-		s.start(now);
+		s.start();
 		CHECK(out.level == 30 && !out.chosen && !s.airplay() && s.name() == "This device");
 		s.open();
 		CHECK(s.page() == Page::Output && s.cursor() == 0);
@@ -167,27 +169,16 @@ static void testSound()
 		s.button(Btn::B, now, false);
 		CHECK(s.page() == Page::Shut);
 
-		// Lost: said once, shown as this device, and tried again with the next stream
-		out.cast = false;
-		out.bad = CastErr::Lost;
-		run(50);
-		CHECK(s.airplay() && !s.there() && s.name() == "This device" && s.notice() == "Playing here: Office is not answering" && out.looking);
-		out.bad = CastErr::Code;
-		run(50);
-		CHECK(s.notice() == "Playing here: Office wants a code");
-		run(16000);
-		CHECK(!out.looking && s.notice().empty());
-		s.again();
-		CHECK(s.there() && out.agains == 1);
 	}
 	{
 		// Kept for the next start, which looks once more because the address may have changed
 		FakeOutputs out;
 		Sound s(out, file);
 		auto run = [&](int ms) { for (int i = 0; i < ms; i += 50) s.tick(now += 50); };
-		s.start(now);
-		CHECK(s.airplay() && s.volume() == 25 && out.host == "10.0.0.79" && !out.moved);
+		s.start();
+		CHECK(!s.airplay() && s.volume() == 25 && !out.chosen);		// the network is not known yet
 		run(100);
+		CHECK(s.airplay() && out.host == "10.0.0.79");
 		CHECK(out.looking);
 		out.answer({"Office"});
 		out.list[0].host = "10.0.0.200";
@@ -218,16 +209,17 @@ static void testSound()
 		{ std::ofstream f(file); f << x.first; }
 		FakeOutputs out;
 		Sound s(out, file);
-		s.start(now);
+		s.start();
 		EQ(out.level, x.second);
 	}
 	// A damaged or edited file is not used
-	for (const char* text : {"", "{", "[]", "{\"airplay\":true,\"id\":\"a\",\"name\":\"b\",\"host\":\"--dacp\",\"port\":7000}", "{\"airplay\":true,\"id\":\"a\",\"name\":\"b\",\"host\":\"10.0.0.1\",\"port\":0}"})
+	for (const char* text : {"", "{", "[]", "{\"airplay\":true,\"id\":\"a\",\"name\":\"b\",\"host\":\"--dacp\",\"port\":7000}", "{\"speakers\":[{\"network\":\"Home\",\"id\":\"a\",\"name\":\"b\",\"host\":\"--dacp\",\"port\":7000},{\"network\":\"\",\"id\":\"a\",\"name\":\"b\",\"host\":\"10.0.0.1\",\"port\":7000},7]}", "{\"airplay\":true,\"id\":\"a\",\"name\":\"b\",\"host\":\"10.0.0.1\",\"port\":7000}", "{\"airplay\":true,\"id\":\"a\",\"name\":\"b\",\"host\":\"10.0.0.1\",\"port\":0}"})
 	{
 		{ std::ofstream f(file); f << text; }
 		FakeOutputs out;
 		Sound s(out, file);
-		s.start(now);
+		s.start();
+		s.tick(now += 50);
 		CHECK(!s.airplay() && !out.chosen);
 	}
 	unlink(file.c_str());
@@ -277,6 +269,127 @@ struct FakeBluetooth : IBluetooth
 	void devices(const std::string& lines) { s.devices = parseBtDevices(lines); fresh = true; }
 };
 
+// Each Wi-Fi network has its own speaker, and a speaker that is gone is not waited for
+static void testNetworks()
+{
+	const std::string file = "/tmp/lot-radio-network-test-" + std::to_string(getpid()) + ".json";
+	EQ(networkOf("bssid=1\nssid=My \\xc3\\xa9 net\nid=0\nwpa_state=COMPLETED\nip_address=1.2.3.4\n"), std::string("My \\xc3\\xa9 net"));
+	EQ(networkOf("ssid=Home\nwpa_state=4WAY_HANDSHAKE\n"), std::string(""));
+	EQ(networkOf(""), std::string(""));
+	int64_t now = 1000;
+	FakeOutputs out;
+	FakeBluetooth bt;
+	auto fresh = [&] { out = FakeOutputs(); auto s = std::make_unique<Sound>(out, file, &bt); s->start(); return s; };
+	auto s = fresh();
+	auto run = [&](int ms) { for (int i = 0; i < ms; i += 50) s->tick(now += 50); };
+	auto pick = [&](const char* name) { s->open(); s->button(Btn::Up, now, false); s->button(Btn::Up, now, false); s->button(Btn::Down, now, false); s->button(Btn::A, now, false); run(50); out.answer({name}); run(50); s->button(Btn::A, now, false); run(50); };
+	auto lose = [&](CastErr e) { out.cast = false; out.bad = e; run(50); };
+	auto on = [&](const char* name) { return s->airplay() && s->there() && out.cast && s->name() == name; };
+	auto off = [&] { return !s->airplay() && out.host.empty() && s->name() == "This device"; };
+	auto wifi = [&](const char* name) { out.wifi = name; run(50); };
+
+	// Gone: this device, said once, not looked for, not tried with the next stream or the next start
+	run(50);
+	pick("Living");
+	CHECK(on("Living"));
+	lose(CastErr::Lost);
+	CHECK(off() && !out.moved && !out.looking && s->notice() == "Playing here: Living is not answering");
+	s->again();
+	CHECK(off());
+	run(6000);
+	s = fresh(); run(100);
+	CHECK(off() && !out.chosen);
+	pick("Living");
+	lose(CastErr::Code);
+	CHECK(off() && s->notice() == "Playing here: Living wants a code");
+
+	// Another Wi-Fi: not tried there at all, at the start or while the app is open. Back on the first one it is
+	pick("Living");
+	s = fresh(); out.wifi = "";
+	run(3000);
+	CHECK(off() && !out.chosen);
+	wifi("Cafe");
+	CHECK(off() && !out.chosen && !out.looking);
+	wifi("Home");
+	CHECK(on("Living"));
+	wifi("Cafe");
+	CHECK(off() && out.moved && s->notice() == "Playing here: Living is on another Wi-Fi");
+	// A choice there does not touch the one at home
+	pick("Bar");
+	CHECK(on("Bar"));
+	wifi("Home");
+	CHECK(on("Living"));
+	wifi("Cafe");
+	CHECK(on("Bar"));
+	s->open(); s->button(Btn::Up, now, false); s->button(Btn::A, now, false);
+	CHECK(off());
+	wifi("Home"); CHECK(on("Living"));
+	wifi("Cafe"); CHECK(off());
+	wifi("Home");
+
+	// Wi-Fi breaks off for a moment: here from now on, but the speaker is kept. Whichever is noticed first
+	run(16000);
+	wifi(""); CHECK(on("Living"));
+	wifi("Home"); CHECK(on("Living"));
+	for (bool wifiFirst : {true, false})
+	{
+		if (wifiFirst) wifi("");
+		lose(CastErr::Lost);
+		wifi("");
+		CHECK(off());
+		run(9000);
+		wifi("Home");
+		CHECK(off());
+		run(9000);
+		s = fresh(); run(100);
+		CHECK(on("Living"));
+		run(16000);			// no longer looked for
+	}
+	// Sleep: lost only because of it, so it is back, unless the user had chosen this device
+	lose(CastErr::Lost);
+	s->slept(); run(100);
+	CHECK(on("Living"));
+	run(16000);
+	s->slept(); wifi("Cafe");
+	CHECK(off());
+	s->slept(); wifi("Home");
+	CHECK(on("Living"));
+	// Headphones that play are left alone after a sleep
+	run(16000);
+	s->slept(); wifi("Cafe");
+	bt.s.audio = "AA:BB:CC:DD:EE:01"; bt.s.audioName = "XM4"; bt.fresh = true;
+	run(100);
+	s->slept(); wifi("Home");
+	CHECK(!s->airplay() && s->name() == "XM4");
+	bt.s.audio.clear(); bt.fresh = true;
+	run(100);
+
+	// At the start the address may have changed: a lost speaker is waited for until it is found or the search ends
+	s = fresh(); run(100);
+	CHECK(on("Living"));
+	lose(CastErr::Lost);
+	CHECK(s->airplay() && !s->there() && out.looking);
+	out.answer({"Living"}); out.list[0].host = "10.0.0.200"; run(100);
+	CHECK(on("Living") && out.host == "10.0.0.200" && !out.looking);
+	s = fresh(); run(100);
+	CHECK(out.host == "10.0.0.200");
+	lose(CastErr::Lost);
+	run(16000);
+	CHECK(off() && !out.looking);
+	run(6000);
+	s = fresh(); run(100);
+	CHECK(off());
+
+	// Chosen before the network's name was known
+	s = fresh(); out.wifi = ""; run(50);
+	pick("Living");
+	wifi("Home");
+	CHECK(on("Living"));
+	s = fresh(); run(100);
+	CHECK(on("Living"));
+	unlink(file.c_str());
+}
+
 static void testBlue()
 {
 	const std::string file = "/tmp/lot-radio-blue-test-" + std::to_string(getpid()) + ".json", a = "AA:BB:CC:DD:EE:01", b = "AA:BB:CC:DD:EE:02";
@@ -291,7 +404,7 @@ static void testBlue()
 	auto press = [&](std::initializer_list<Btn> v) { for (Btn x : v) s.button(x, now, false); };
 	auto tap = [&](int x, int y) { s.touch(Touch::Down, x, y, now); s.touch(Touch::Up, x, y, now); };
 	auto plays = [&](const std::string& mac, const std::string& name) { bt.s.busy.clear(); bt.s.audio = mac; bt.s.audioName = name; bt.fresh = true; };
-	s.start(now);
+	s.start();
 	run();
 	// It is off: asked first, and "Cancel" changes nothing
 	s.open();
@@ -429,7 +542,7 @@ static void testBlue()
 	out.can = false;
 	FakeBluetooth two;
 	Sound t(out, file, &two);
-	t.start(now);
+	t.start();
 	CHECK(t.usable() && t.outs().size() == 2 && t.outs()[1] == Sound::Out::Blue && !t.airplay());
 	two.can = false;
 	CHECK(!t.usable());
@@ -442,6 +555,7 @@ int main()
 	testSound();
 	testBluetoothTexts();
 	testBlue();
+	testNetworks();
 	printf(bad ? "%d failed\n" : "sound-test ok\n", bad);
 	return bad != 0;
 }

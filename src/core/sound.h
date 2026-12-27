@@ -1,5 +1,5 @@
 // Where the sound goes: this device, an AirPlay speaker or Bluetooth. Holds the choice and the pages to change it, and keeps
-// the AirPlay speaker in sound.json. Bluetooth is BananaOS's to remember: what is connected there is what this device plays on.
+// the AirPlay speaker of each Wi-Fi network in sound.json: a speaker is only ever tried on the network it was chosen on. Bluetooth is BananaOS's to remember: what is connected there is what this device plays on.
 #pragma once
 #include "bluetooth.h"
 #include "input.h"
@@ -24,7 +24,7 @@ namespace ba
 		enum class Out { Device, AirPlay, Blue };
 
 		Sound(IOutputs& o, std::string file, IBluetooth* b = nullptr) : out(o), blue(b), path(std::move(file)) {}
-		void start(int64_t now);			// reads the choice
+		void start();						// reads the choices. The one for this network counts once its name is known
 		bool usable() const { return out.usable() || canBlue(); }
 
 		void open();
@@ -32,7 +32,8 @@ namespace ba
 		void touch(Touch t, int x, int y, int64_t now);
 		bool tick(int64_t now);				// true when something to draw has changed
 		void volumeKey(int step, int64_t now, int level = -1);	// the handheld's own keys: 1 or -1, and the percent it is at now
-		void again();						// a new stream was picked, or the handheld slept: a lost speaker gets another chance
+		void again();						// a new stream was picked: a speaker still being looked for gets another chance
+		void slept();						// Wi-Fi was off meanwhile, and may be another one now
 		std::function<void()> onMove;		// the stream that is on has moved
 
 		Page page() const { return pg; }
@@ -52,9 +53,14 @@ namespace ba
 		bool hasVolume() const { return onBlue() ? bt.volume >= 0 : on; }
 		int volume() const { return onBlue() ? bt.volume : vol; }	// a Bluetooth device keeps its own
 		const std::string& notice() const { return note; }
+		const std::string& network() const { return net; }
 
 	private:
 		void choose(const Receiver* r);
+		void use(const Receiver* r, bool now);	// nullptr is this device. Does not change what is kept
+		void keep();						// the choice, for the network this device is on
+		void arrived(int64_t now);			// on another network than before
+		void giveUp(int64_t now);			// the speaker is gone: this device from now on
 		void setVolume(int v);
 		void say(const std::string& s, int64_t now, int ms) { note = s; noteUntil = now + ms; dirty = true; }
 		void pick(int row, int64_t now);
@@ -83,6 +89,11 @@ namespace ba
 		double scroll = 0;
 		bool on = false, lost = false, looking = false, late = false, dirty = false;
 		Receiver chosen;
+		std::string net, home;				// the network now, "" without one, and the last one there was
+		bool picked = false;				// chosen before the network's name was known
+		bool begun = false;					// the first network has been seen
+		int64_t forgetAt = 0;				// when a speaker that is gone is no longer kept
+		std::vector<std::pair<std::string, Receiver>> kept;	// by network, the latest last
 		std::vector<Receiver> found;
 		std::string note;
 		int64_t noteUntil = 0, lookSince = 0, seekUntil = 0;

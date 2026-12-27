@@ -731,6 +731,13 @@ namespace ba
 		toggle(now);
 	}
 
+	void App::soundBack(int64_t now)
+	{
+		if (state != State::Playing) return;		// whatever is opened next has sound by itself
+		if (isLive) playLive(now);
+		else connect(position(), now, true);
+	}
+
 	void App::suspend(int64_t now)
 	{
 		sound.slept();

@@ -69,6 +69,7 @@ namespace ba
 		void touch(Touch t, int x, int y, int64_t now);
 		void finish();					// before the app closes
 		void media(MediaKey k, int64_t now);
+		void soundBack(int64_t now);	// a stream that began without sound can have it now
 		void suspend(int64_t now);		// lid closed or the handheld slept
 
 		// For drawing

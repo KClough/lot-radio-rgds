@@ -13,6 +13,9 @@ namespace ba
 		constexpr auto KeepOpen = std::chrono::seconds(20);
 		constexpr auto StopGrace = std::chrono::seconds(5);
 		constexpr auto RouteCheck = std::chrono::seconds(1);
+		// Whoever had the device before, such as the menu this was started from, may need a moment to let go of it
+		constexpr auto TryAgain = std::chrono::milliseconds(100);
+		constexpr int MostTries = 50;
 
 		struct Note { float hz; int ms; };		// hz가 0이면 쉼
 		struct Tune { float amp; std::vector<Note> notes; };
@@ -167,7 +170,9 @@ namespace ba
 			held = on;
 			if (on)
 			{
-				failed = false;
+				failed = missed = false;
+				tries = 0;
+				back = false;
 				if (device && (r != openedRoute || dead())) stale = true;
 			}
 			// 방송을 멈추면 곧 메뉴를 누르기 쉽다. 바로 닫으면 다시 여느라 그 소리가 늦는다
@@ -238,14 +243,23 @@ namespace ba
 				l.lock();
 				device = d;
 				openedRoute = r;
+				if (d)
+				{
+					if (tries && held) SDL_Log("audio: opened after %d more tries", tries);
+					if (missed && held) back = true;
+					tries = 0;
+					missed = false;
+				}
+				else if (held && !quit && ++tries < MostTries) { cv.wait_for(l, TryAgain); continue; }		// ready() goes on waiting
 				failed = !d;
+				missed = missed || (failed && held);
 				cv.notify_all();
 			}
 			else if (held)		// 듣는 중에 이어폰을 꽂거나 블루투스가 끊기면 따라간다
 			{
 				if (cv.wait_for(l, RouteCheck) == std::cv_status::no_timeout) continue;
 				if (device) stale = route() != openedRoute || dead();
-				else if (route() != openedRoute) failed = false;
+				else failed = false;		// once more; tries is past its limit, so it fails at once if it must
 			}
 			else if (device) cv.wait_until(l, quietAt);
 			else cv.wait(l);

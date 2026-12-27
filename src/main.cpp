@@ -208,6 +208,7 @@ int main(int argc, char** argv)
 			if (int step = plat.volumeKey()) sound.volumeKey(step, now, plat.volumeLevel());
 			if (MediaKey k = plat.mediaKey(!sound.bluetooth().audio.empty()); k != MediaKey::None) app.media(k, now);
 			if (plat.homeKey()) { app.button(Btn::Home, now); held = Btn::None; }
+			if (speaker->cameBack()) app.soundBack(now);
 			if (plat.woke())
 			{
 				app.suspend(now);

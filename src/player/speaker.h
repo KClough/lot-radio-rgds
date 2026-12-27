@@ -39,6 +39,7 @@ namespace ba
 		bool ready();						// 방송이 소리를 낼 수 있는지. 장치를 여는 중이면 끝날 때까지 기다린다
 		void play(Cue c, int percent);		// 메뉴 소리. 바로 돌아온다
 		void close();						// 끝낼 때. 장치가 닫힐 때까지 기다리고, 그 뒤로는 소리를 내지 않는다
+		bool cameBack() { return back.exchange(false); }	// once after a stream had to begin without sound and the device can be used now
 		void release();						// 메뉴 소리 때문에 열어 둔 장치를 닫는다. 다음 소리가 다시 연다
 
 		// AirPlay: the stream sounds from a speaker on the network instead, and the device stays silent.
@@ -86,6 +87,9 @@ namespace ba
 		std::condition_variable cv;
 		SDL_AudioDeviceID device = 0;
 		Route openedRoute;
+		int tries = 0;						// how often opening has failed since the stream began
+		bool missed = false;				// the stream has begun without the device
+		std::atomic<bool> back{false};
 		bool held = false, failed = false, stale = false, quit = false, logged = false;
 		Clock::time_point quietAt{};		// 이때까지 새 소리가 없으면 닫는다
 

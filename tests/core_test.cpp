@@ -151,9 +151,9 @@ int main()
 		CHECK(l.recent[0].set.id == "a" && l.recent[0].done && l.resumeAt("a") == 0 && l.unfinished()->set.id == "b");
 		l.heard(make("a"), 1000, 3600, 1798300400);		// and back again
 		CHECK(!l.recent[0].done && l.resumeAt("a") == 995);
-		l.remove("a");
+		l.remove("a"); l.flush();
 		CHECK(l.recent.size() == 2 && !l.find("a") && l.unfinished()->set.id == "b" && Library(keep).recent.size() == 1);
-		l.putBack("a");
+		l.putBack("a"); l.flush();
 		CHECK(l.resumeAt("a") == 995 && Library(keep).recent.size() == 2);
 		l.finished("b");
 		l.toggle(make("b"));
@@ -162,13 +162,21 @@ int main()
 		CHECK(l.sets.size() == 1 && l.recent.size() == 2);
 		for (int i = 0; i < 120; i++) l.heard(make("n" + std::to_string(i)), 70, 3600, 1798300500 + i);
 		CHECK((int)l.recent.size() == Library::Most && l.recent[0].set.id == "n119");
-		l.clear();
+		l.clear(); l.flush();
 		Library again(keep);
 		CHECK(again.recent.empty() && again.sets.size() == 1 && again.shows.size() == 2);
 	}
 	CHECK(Library::nearEnd(3481, 3600) && !Library::nearEnd(3479, 3600) && !Library::nearEnd(500, 600) && !Library::nearEnd(5, 0));
 	put(lib.c_str(), "{\"sets\": [ broken");
 	CHECK(Library(keep).sets.empty() && !access((lib + ".bad").c_str(), F_OK));		// kept, not overwritten
+	// The power went while the new file was taking the name; and before the new file was complete
+	{ Library l(keep); l.toggle(make("a")); }
+	CHECK(access((lib + ".new").c_str(), F_OK) && !rename(lib.c_str(), (lib + ".new").c_str()));
+	CHECK(Library(keep).has("a") && !access(lib.c_str(), F_OK) && access((lib + ".new").c_str(), F_OK));
+	put((lib + ".new").c_str(), "{\"sets\": [");
+	CHECK(Library(keep).has("a"));
+	{ Library l(keep); for (int i = 0; i < 201; i++) l.toggle(make("z")); }		// the last change wins, also when it is closed at once
+	CHECK(Library(keep).has("z") && Library(keep).has("a") && access((lib + ".new").c_str(), F_OK));
 	remove(lib.c_str()); remove((lib + ".bad").c_str()); remove(spot.c_str());
 	CHECK(!rmdir(keep));
 	printf(bad ? "%d failed\n" : "core-test ok\n", bad);

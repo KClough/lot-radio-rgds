@@ -4,6 +4,7 @@
 // set that is on; it is small, so it can be written every few seconds.
 #pragma once
 #include "lot.h"
+#include <memory>
 
 namespace ba
 {
@@ -18,6 +19,7 @@ namespace ba
 		static constexpr double Started = 30, Rewind = 5;
 
 		explicit Library(const std::string& folder);
+		~Library();								// waits until everything is on the card
 		std::vector<Heard> recent;				// the last one first
 		std::vector<Favorite<Set>> sets;		// the last one first
 		std::vector<Favorite<Name>> shows, artists;		// A to Z
@@ -40,12 +42,15 @@ namespace ba
 		void toggle(Kind kind, const Name& n);
 		void refresh(Kind kind, const std::vector<Name>& names);	// newer notes and numbers of sets
 		void tidy();
-		void save() const;
+		void save() const;						// returns at once; a thread of its own writes
+		void flush() const;						// waits for it
 		unsigned revision = 1;			// changes when a list does, not with every second played
 
 	private:
 		void load();
 		std::vector<Favorite<Name>>& names(Kind k) { return k == Kind::Artist ? artists : shows; }
 		std::string file, place;
+		struct Writer;
+		std::unique_ptr<Writer> writer;
 	};
 }

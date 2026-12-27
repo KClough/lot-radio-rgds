@@ -2,9 +2,15 @@
 #include "json.h"
 #include "text.h"
 #include <algorithm>
+#include <condition_variable>
 #include <cstdio>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <unistd.h>
 
 namespace ba
 {
@@ -17,17 +23,26 @@ namespace ba
 			return Json::parse(text, j);
 		}
 
-		// A full card or a loss of power leaves the old file as it was
-		void writeFile(const std::string& path, const Json& j)
+		// A full card or a loss of power leaves the old file as it was: the new one is on the card before it takes the name
+		void writeFile(const std::string& path, const std::string& text)
 		{
 			std::string tmp = path + ".new";
-			{
-				std::ofstream f(tmp);
-				f << j.dump() << "\n";
-				f.close();
-				if (!f) { remove(tmp.c_str()); return; }
-			}
-			if (rename(tmp.c_str(), path.c_str())) remove(tmp.c_str());
+			FILE* f = fopen(tmp.c_str(), "w");
+			if (!f) return;
+			bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+			ok &= fflush(f) == 0 && fsync(fileno(f)) == 0;
+			ok &= fclose(f) == 0;
+			if (!ok || rename(tmp.c_str(), path.c_str())) { remove(tmp.c_str()); return; }
+			int d = open(path.substr(0, path.rfind('/') + 1).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);	// and the name too
+			if (d >= 0) { fsync(d); close(d); }
+		}
+
+		// FAT can lose the name when the power goes during the rename. The new file is complete then
+		bool readKept(const std::string& path, Json& j)
+		{
+			if (readFile(path, j) && j.type == Json::Object) return true;
+			rename(path.c_str(), (path + ".bad").c_str());		// what can't be read is kept, not overwritten
+			return readFile(path + ".new", j) && j.type == Json::Object && !rename((path + ".new").c_str(), path.c_str());
 		}
 
 		int64_t whole(const Json& j) { return j.type == Json::Number && j.n > 0 && j.n < 1e12 ? (int64_t)j.n : 0; }
@@ -67,16 +82,62 @@ namespace ba
 		}
 	}
 
-	Library::Library(const std::string& folder) : file(folder + "/library.json"), place(folder + "/place.json") { load(); }
+	// A card can take long to confirm, so this has its own thread. Only the newest text of a file is written
+	struct Library::Writer
+	{
+		std::mutex m;
+		std::condition_variable cv, idle;
+		std::map<std::string, std::string> todo;
+		bool busy = false, stop = false;
+		std::thread t{[this] { run(); }};
+
+		~Writer()		// writes what is left
+		{
+			{ std::lock_guard<std::mutex> l(m); stop = true; }
+			cv.notify_all();
+			t.join();
+		}
+		void put(const std::string& path, const Json& j)
+		{
+			std::string text = j.dump() + "\n";
+			{ std::lock_guard<std::mutex> l(m); todo[path] = std::move(text); }
+			cv.notify_all();
+		}
+		void wait()
+		{
+			std::unique_lock<std::mutex> l(m);
+			idle.wait(l, [&] { return todo.empty() && !busy; });
+		}
+		void run()
+		{
+			std::unique_lock<std::mutex> l(m);
+			for (;;)
+			{
+				cv.wait(l, [&] { return stop || !todo.empty(); });
+				if (todo.empty()) return;
+				auto next = todo.extract(todo.begin());
+				busy = true;
+				l.unlock();
+				writeFile(next.key(), next.mapped());
+				l.lock();
+				busy = false;
+				if (todo.empty()) idle.notify_all();
+			}
+		}
+	};
+
+	Library::Library(const std::string& folder) : file(folder + "/library.json"), place(folder + "/place.json")
+	{
+		load();
+		writer = std::make_unique<Writer>();
+	}
+	Library::~Library() = default;
+	void Library::flush() const { writer->wait(); }
 
 	void Library::load()
 	{
 		Json j;
-		if (!readFile(file, j) || j.type != Json::Object)
-		{
-			rename(file.c_str(), (file + ".bad").c_str());		// if there is one, it is not overwritten
-			return;
-		}
+		if (!readKept(file, j)) return;
 		for (auto& e : j["recent"].a)
 		{
 			Heard h;
@@ -112,14 +173,14 @@ namespace ba
 			for (auto& f : *l) if (!f.gone) n.a.push_back(std::move(Json::object().set("name", f.item.name).set("key", f.item.key).set("note", f.item.note).set("sets", f.item.sets)));
 			j.set(l == &shows ? "shows" : "artists", n);
 		}
-		writeFile(file, j);
+		writer->put(file, j);
 	}
 
 	void Library::savePlace()
 	{
 		if (recent.empty() || recent[0].gone) return;
 		const Heard& h = recent[0];
-		writeFile(place, Json::object().set("id", h.set.id).set("pos", number(h.pos)).set("at", number((double)h.at)));
+		writer->put(place, Json::object().set("id", h.set.id).set("pos", number(h.pos)).set("at", number((double)h.at)));
 	}
 
 	// ---- what was heard

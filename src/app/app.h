@@ -19,7 +19,8 @@ namespace ba
 	{
 		constexpr int RowH = 60, TrackH = 34, IndexW = 36;
 		constexpr Rect tab[Tabs] = {{0, 0, 54, 48}, {54, 0, 88, 48}, {142, 0, 88, 48}, {230, 0, 99, 48}, {329, 0, 122, 48}, {451, 0, 133, 48}, {584, 0, 56, 48}};
-		constexpr Rect head{0, 48, 640, 34}, order{484, 48, 156, 34}, star{420, 48, 64, 34}, mine[4] = {{0, 48, 160, 34}, {160, 48, 160, 34}, {320, 48, 160, 34}, {480, 48, 160, 34}}, headBack{0, 48, 420, 34}, dayBack{0, 48, 200, 34}, dayOn{440, 48, 200, 34};
+		constexpr Rect head{0, 48, 640, 34}, order{484, 48, 156, 34}, picks{324, 48, 144, 34}, mine[4] = {{0, 48, 160, 34}, {160, 48, 160, 34}, {320, 48, 160, 34}, {480, 48, 160, 34}}, headBack{0, 48, 396, 34}, dayBack{0, 48, 200, 34}, dayOn{440, 48, 200, 34};
+		constexpr Rect star{396, 48, 64, 34}, pagePicks{460, 48, 80, 34}, pageOrder{540, 48, 100, 34};		// on the page of a show or artist
 		constexpr Rect list{0, 82, 640, 300}, mini{0, 382, 640, 62}, miniKey{568, 386, 60, 54}, hints{0, 446, 640, 34};
 		// Search: what is looked for, the words, and the keys. Columns are half a key wide
 		constexpr Rect scope[3] = {{240, 48, 130, 34}, {370, 48, 125, 34}, {495, 48, 145, 34}}, words{0, 48, 240, 34};
@@ -45,9 +46,10 @@ namespace ba
 		Name from;					// the same, as it was in the list of names
 		std::vector<Set> sets;
 		int total = 0, tag = 0;
-		bool newest = true, loading = false, asked = false;
+		bool newest = true, picks = false, loading = false, asked = false;		// picks: staff picks only
 		Err err = Err::None;
 		std::string next;
+		bool fromSite() const { return kind != Kind::Search && kind != Kind::Mine; }	// it can be in another order, and only the staff picks
 	};
 
 	struct NameList : Rows
@@ -79,6 +81,8 @@ namespace ba
 		bool inPlayer = false, askQuit = false, quit = false, fill = false;
 		SetList all, chosen[4];			// chosen: the sets of the show or artist that was picked, in Shows, Artists, Search and Mine
 		NameList names[2];				// shows, artists
+		bool showPicks = false;			// Shows: only those with staff picks
+		NameList pickNames;				// these
 		bool picked[4] = {};			// the list of sets is on, not the names
 		bool typing = true;				// Search: the keyboard is on, not the results
 		std::string query;
@@ -125,10 +129,11 @@ namespace ba
 		std::string nowTitle(int64_t clock) const;
 		int which() const { return tab == Tab::Mine ? 3 : tab == Tab::Search ? 2 : tab == Tab::Artists; }		// for names, chosen and picked
 		bool inNames() const { return tab == Tab::Mine ? mine >= 2 && !picked[3] : tab == Tab::Search ? !typing && scope && !picked[2] : (tab == Tab::Shows || tab == Tab::Artists) && !picked[which()]; }
-		const NameList& nameList() const { return tab == Tab::Mine ? mineNames[mine == 3] : tab == Tab::Search ? hits[scope == 2] : names[tab == Tab::Artists]; }
+		const NameList& nameList() const { return tab == Tab::Mine ? mineNames[mine == 3] : tab == Tab::Search ? hits[scope == 2] : tab == Tab::Shows && showPicks ? pickNames : names[tab == Tab::Artists]; }
 		static int keyAt(int row, int col);	// the character, or one of the keys below
 		enum { KeySpace = ' ', KeyDelete = 8, KeyGo = 13 };
 		const SetList* setList() const;
+		bool canPick() const;			// what is on can show the staff picks only
 		bool gone(int row) const;		// Mine: taken away, but it can still be put back
 		Kind kindOfNames() const { return tab == Tab::Artists || (tab == Tab::Search && scope == 2) || (tab == Tab::Mine && mine == 3) ? Kind::Artist : Kind::Show; }
 		const Heard* waiting() const { return isLive ? library.unfinished() : nullptr; }	// the set to go on with after Live
@@ -144,6 +149,8 @@ namespace ba
 		void press(Btn b, int64_t now, bool repeat);
 		bool canHold() const;
 		void hold(int64_t now);
+		void togglePicks();
+		void fitPicks();
 		void openMenu(const Set& s);
 		void act(Act a, int64_t now);
 		void menuButton(Btn b, int64_t now);
@@ -197,7 +204,8 @@ namespace ba
 		int lastTag = 0, retries = 0, shownTrack = -2;
 		double target = -1, resumeAt = 0;		// target: a seek not carried out yet, or not on screen yet
 		int64_t seekAt = 0, opened = 0, lastTick = 0, retryAt = 0, goodSince = 0, pausedAt = 0, liveAsked = -1000000, lastSecond = -1;
-		int64_t holdAt = 0, touchAt = 0;		// since when A or a finger is down, 0: not
+		int64_t holdAt = 0, touchAt = 0;		// since when A or Y, or a finger is down, 0: not
+		Btn holdBtn = Btn::None;
 		double heardFor = 0, noteAt = 0;		// heardFor: seconds this set has played since it was opened
 		int64_t noteUntil = 0, savedAt = 0, heardAt = 0;
 		bool logging = false;					// off after the set that plays was removed from Recent

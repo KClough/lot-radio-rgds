@@ -218,6 +218,7 @@ namespace ba
 			Name& n = list.back();
 			if (i.second.sets > n.sets) { n.sets = i.second.sets; n.key = i.second.key; }
 			if (n.note.empty()) n.note = i.second.note;
+			n.picks += i.second.picks;
 		}
 	}
 
@@ -332,7 +333,7 @@ namespace ba
 		return asList(o);
 	}
 
-	std::string setsRequest(const std::string& cursor, bool newestFirst, int limit, Kind kind, const std::string& name)
+	std::string setsRequest(const std::string& cursor, bool newestFirst, int limit, Kind kind, const std::string& name, bool picks)
 	{
 		if (kind == Kind::Search) return searchRequest(name, limit, atoi(cursor.c_str()));
 		Json o = Json::object();
@@ -347,8 +348,44 @@ namespace ba
 			f.set(kind == Kind::Show ? "shows" : "artists", l);
 		}
 		o.set("filters", f);
-		o.set("staffChoice", false);
+		o.set("staffChoice", picks);
 		return asList(o);
+	}
+
+	// ---- shows with staff picks
+
+	void countPicks(std::vector<Name>& shows, const std::vector<Set>& picks)
+	{
+		for (auto& s : picks)
+		{
+			if (s.showKey.empty()) continue;
+			auto i = std::find_if(shows.begin(), shows.end(), [&](const Name& n) { return n.key == s.showKey; });
+			if (i == shows.end()) i = shows.insert(i, {s.show, s.showKey, "", 0});
+			i->picks++;
+		}
+	}
+
+	std::string picksText(const std::vector<Name>& shows, int64_t clock)
+	{
+		Json at(0), list = Json::array(), j = Json::object();
+		at.n = (double)clock;
+		for (auto& n : shows) list.a.push_back(std::move(Json::object().set("name", n.name).set("key", n.key).set("picks", n.picks)));
+		return j.set("at", at).set("shows", list).dump() + "\n";
+	}
+
+	bool readPicks(const std::string& text, int64_t clock, std::vector<Name>& shows)
+	{
+		Json j;
+		if (!Json::parse(text, j) || j["at"].type != Json::Number) return false;
+		double age = (double)clock - j["at"].n;
+		if (age < 0 || age >= 24 * 3600) return false;		// below 0: the clock was wrong then, or is now
+		shows.clear();
+		for (auto& e : j["shows"].a)
+		{
+			Name n{e["name"].str(), e["key"].str(), "", 0, e["picks"].num(0)};
+			if (!n.name.empty() && !n.key.empty() && n.picks > 0) shows.push_back(std::move(n));
+		}
+		return !shows.empty();
 	}
 
 	std::vector<std::string> scriptPaths(const std::string& html)

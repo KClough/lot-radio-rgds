@@ -27,6 +27,7 @@ namespace ba
 		struct Action { const char* name; const char* page; std::string id; int64_t lookedAt = 0; };
 		enum { Episodes, LiveStreams, Shows, Artists, Facets, FindEpisodes, FindShows, FindArtists, Actions };
 		constexpr int PageSize = 16;		// what the site itself asks for
+		constexpr int PicksPage = 100, MostPicksPages = 50;
 		constexpr size_t MaxBytes = 8 << 20;
 		constexpr int64_t Limit = 25 * 1000000LL;
 	}
@@ -34,13 +35,15 @@ namespace ba
 	struct Site::Shared
 	{
 		struct Job { SiteAnswer::Type type; int tag; Kind kind; int action; std::string body; };
-		std::string ca, file;
+		std::string ca, file, picksFile;
 		std::mutex m;
 		std::condition_variable cv;
 		std::deque<Job> jobs;
 		std::deque<SiteAnswer> answers;
 		std::atomic<bool> stop{false};
 		int64_t born = 0;
+		std::vector<Name> picked;			// shows with staff picks, while they are counted
+		int picksPages = 0;
 		Action actions[Actions] = {
 			{"getEpisodes", "/the-index", "40bcf0c84ba7c4f8ba734ee89e00cd2406bb31adf2"},
 			{"refreshLiveStreams", "/the-index", "003248f993916586d03fac1a368a643f1c76169277"},
@@ -136,7 +139,7 @@ namespace ba
 		{
 			switch (j.type)
 			{
-			case SiteAnswer::Sets: return readSets(body, a.page);
+			case SiteAnswer::Sets: case SiteAnswer::Picked: return readSets(body, a.page);
 			case SiteAnswer::LiveNow: return readLive(body, a.live);
 			case SiteAnswer::Counts: return readCounts(body, a.names);
 			default: return readNames(body, a.names);
@@ -165,6 +168,36 @@ namespace ba
 			}
 		}
 
+		// The site marks only sets as staff picks, so the shows that have some are found by reading all picks: five pages in
+		// December 2026. True: j now asks for the next page, and other questions can go first
+		bool countPicked(Job& j, SiteAnswer& a)
+		{
+			if (j.body.empty())
+			{
+				picked.clear();
+				picksPages = 0;
+				a.type = j.type;
+				a.tag = j.tag;
+				std::ifstream f(picksFile);
+				std::stringstream t;
+				t << f.rdbuf();
+				if (readPicks(t.str(), time(nullptr), a.names.names)) return false;
+				j.body = setsRequest("", true, PicksPage, Kind::All, "", true);
+			}
+			answer(j, a);
+			if (a.err != Err::None) return false;
+			countPicks(picked, a.page.sets);
+			if (!a.page.next.empty() && ++picksPages < MostPicksPages)
+			{
+				j.body = setsRequest(a.page.next, true, PicksPage, Kind::All, "", true);
+				return true;
+			}
+			a.page = SetPage();
+			a.names.names = picked;
+			std::ofstream(picksFile) << picksText(picked, time(nullptr));
+			return false;
+		}
+
 		static void run(std::shared_ptr<Shared> s)
 		{
 			s->load();
@@ -177,9 +210,12 @@ namespace ba
 				s->jobs.pop_front();
 				l.unlock();
 				SiteAnswer a;
-				s->answer(j, a);
+				bool more = false;
+				if (j.type == SiteAnswer::Picked) more = s->countPicked(j, a);
+				else s->answer(j, a);
 				l.lock();
-				s->answers.push_back(std::move(a));
+				if (more) s->jobs.push_back(std::move(j));
+				else s->answers.push_back(std::move(a));
 			}
 		}
 
@@ -199,15 +235,17 @@ namespace ba
 	{
 		s->ca = std::move(ca);
 		s->file = folder + "/site.json";
+		s->picksFile = folder + "/picks.json";
 		avformat_network_init();
 		std::thread(Shared::run, s).detach();
 	}
 
 	Site::~Site() { close(); }
 
-	void Site::askSets(int tag, const std::string& cursor, bool newest, Kind kind, const std::string& key) { s->add({SiteAnswer::Sets, tag, kind, kind == Kind::Search ? FindEpisodes : Episodes, setsRequest(cursor, newest, PageSize, kind, key)}); }
+	void Site::askSets(int tag, const std::string& cursor, bool newest, Kind kind, const std::string& key, bool picks) { s->add({SiteAnswer::Sets, tag, kind, kind == Kind::Search ? FindEpisodes : Episodes, setsRequest(cursor, newest, PageSize, kind, key, picks)}); }
 	void Site::askLive() { s->add({SiteAnswer::LiveNow, 0, Kind::All, LiveStreams, "[]"}); }
 	void Site::askNames(int tag, Kind kind, int skip) { s->add({SiteAnswer::Names, tag, kind, kind == Kind::Show ? Shows : Artists, namesRequest(pageOf(kind), skip, false)}); }
+	void Site::askPicked(int tag) { s->add({SiteAnswer::Picked, tag, Kind::Show, Episodes, ""}); }
 	void Site::askSearch(int tag, Kind kind, const std::string& words) { s->add({SiteAnswer::Names, tag, kind, kind == Kind::Show ? FindShows : FindArtists, searchRequest(words, MostFound, 0)}); }
 	void Site::askResidents(int tag) { s->add({SiteAnswer::Residents, tag, Kind::Artist, Artists, namesRequest(MostNames, 0, true)}); }
 	void Site::askCounts(int tag, Kind kind) { s->add({SiteAnswer::Counts, tag, kind, Facets, countsRequest(kind)}); }

@@ -23,7 +23,7 @@ namespace ba
 	struct SetPage { std::vector<Set> sets; int total = 0; std::string next; };	// next: empty at the end
 
 	// A show or an artist. key: the name exactly as the site has it, which is what its filter compares with
-	struct Name { std::string name, key, note; int sets = 0; };		// sets: 0 when not known
+	struct Name { std::string name, key, note; int sets = 0, picks = 0; };		// sets: 0 when not known. picks: staff picks, only in the list of shows that have some
 	struct NamePage { std::vector<Name> names; int total = 0; };
 	enum class Kind { All, Show, Artist, Search, Mine };		// Search: sets that match some words, best first. Mine: kept on the card, not asked for
 
@@ -37,10 +37,13 @@ namespace ba
 	bool readLive(const std::string& body, Live& out);
 	bool readNames(const std::string& body, NamePage& out);		// the list of shows or of artists
 	bool readCounts(const std::string& body, NamePage& out);	// the names with the most sets
-	std::string setsRequest(const std::string& cursor, bool newestFirst, int limit, Kind kind = Kind::All, const std::string& key = "");
+	std::string setsRequest(const std::string& cursor, bool newestFirst, int limit, Kind kind = Kind::All, const std::string& key = "", bool picks = false);	// picks: staff picks only
 	std::string namesRequest(int limit, int skip, bool residents);
 	std::string countsRequest(Kind kind);
 	std::string searchRequest(const std::string& words, int limit, int skip);
+	void countPicks(std::vector<Name>& shows, const std::vector<Set>& picks);		// adds them to the numbers of their shows
+	std::string picksText(const std::vector<Name>& shows, int64_t clock);			// to keep the numbers for a day
+	bool readPicks(const std::string& text, int64_t clock, std::vector<Name>& shows);	// false when they are older, or broken
 	// Adds to a list that is kept in order of letterOf and name
 	void mergeNames(std::vector<Name>& list, const std::vector<Name>& more);
 	int letterOf(const std::string& name);			// 0 for digits and signs, 1-26 for A-Z

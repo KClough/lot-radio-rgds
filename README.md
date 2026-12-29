@@ -5,6 +5,7 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 - **Live:** the video stream, what is on air and what comes next.
 - **Sets:** the whole archive, newest or oldest first. Pause, jump by 30 seconds, drag the bar, or go from track to track.
 - **Shows, Artists:** the names from A to Z, and the sets of each. Drag along the letters at the side to get far quickly.
+- **Staff picks:** in Sets, hold Y or tap **Staff picks** to see only the sets the station picked. The same works on the page of a show or artist. In Shows, Y keeps the shows that have picks, with their number.
 - **Search:** sets, shows and artists, with a keyboard on the bottom screen for touch or buttons. X opens it from any list. The numbers next to Sets, Shows and Artists appear while typing.
 - **Star tab:** what you heard and your favorites, to the left of Live.
   - **Recent:** the last 100 sets you played for 30 seconds or more, with the time left. Each set goes on where you left it, also after Live or a restart. On Live, the bar at the bottom holds the last unfinished set.
@@ -24,7 +25,8 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 | Up, Down | Move | Scroll the tracks |
 | Left, Right | Sets: move five. Names: letter. Calendar: day. Star tab, results: kind | 30 seconds back, on |
 | L, R | Previous, next tab | Previous, next track (5 minutes without a track list) |
-| Y | Sets: order. Live: fill the screen | Fill the screen |
+| Y | Sets: order. Shows: staff picks or all. Live: fill the screen | Fill the screen |
+| Hold Y | Sets, a show, an artist: staff picks or all | |
 | L2 | Visuals or video, while something plays | The same |
 | R2 | Next visual | The same |
 | X | Lists: search. Live: sound output | Sound output |
@@ -36,7 +38,7 @@ Everything also works by touch. The accent color is the one picked in BananaOS (
 
 The site has no public API: the app sends the same requests as its pages (see `src/core/lot.h`). A redesign of the site can stop the archive from loading.
 
-Favorites and places are kept on the card, in `banana/lotradio/library.json` and `place.json`. Accounts are not supported. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
+Favorites and places are kept on the card, in `banana/lotradio/library.json` and `place.json`. The site marks only sets as staff picks, so the app counts them for each show, which takes a few seconds, and keeps the numbers for a day in `picks.json`. Accounts are not supported. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
 
 ## Install
 

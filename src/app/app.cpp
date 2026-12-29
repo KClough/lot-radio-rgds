@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <unordered_map>
 
 namespace ba
 {
@@ -31,7 +32,7 @@ namespace ba
 		l.loading = l.asked = true;
 		l.err = Err::None;
 		l.tag = ++lastTag;
-		site.askSets(l.tag, l.next, l.newest, l.kind, l.key);
+		site.askSets(l.tag, l.next, l.newest, l.kind, l.key, l.picks);
 		changed();
 	}
 
@@ -56,6 +57,14 @@ namespace ba
 
 	void App::loadNames(int w)
 	{
+		if (!w && showPicks && !pickNames.loading && !pickNames.done)
+		{
+			pickNames.loading = true;
+			pickNames.err = Err::None;
+			pickNames.tag = ++lastTag;
+			site.askPicked(pickNames.tag);
+			changed();
+		}
 		NameList& l = names[w];
 		if (l.loading || l.done) return;
 		l.loading = true;
@@ -78,6 +87,15 @@ namespace ba
 				h->total = a.names.total;
 				return true;
 			}
+		if (a.tag == pickNames.tag)
+		{
+			pickNames.loading = false;
+			pickNames.err = a.err;
+			pickNames.done = a.err == Err::None;
+			mergeNames(pickNames.names, a.names.names);
+			fitPicks();
+			return true;
+		}
 		int w = a.tag == names[0].tag ? 0 : a.tag == names[1].tag ? 1 : -1;
 		if (w < 0) return false;
 		NameList& l = names[w];
@@ -108,9 +126,46 @@ namespace ba
 		std::string at = l.cursor > 0 && l.cursor < (int)l.names.size() ? l.names[l.cursor].name : "";
 		int before = l.cursor;
 		mergeNames(l.names, more);
+		if (!w) fitPicks();
 		if (at.empty()) return;
 		for (size_t i = 0; i < l.names.size(); i++) if (l.names[i].name == at) { l.cursor = (int)i; break; }
 		l.scroll = std::max(0.0, l.scroll + (l.cursor - before) * lay::RowH);	// the same names stay in view
+	}
+
+	// The shows with staff picks get their notes and numbers of sets from the list of all shows
+	void App::fitPicks()
+	{
+		if (pickNames.names.empty()) return;
+		std::unordered_map<std::string, const Name*> all;
+		for (auto& n : names[0].names) all[lower(n.name)] = &n;
+		for (auto& p : pickNames.names)
+			if (auto i = all.find(lower(p.name)); i != all.end())
+			{
+				int picks = p.picks;
+				p = *i->second;
+				p.picks = picks;
+			}
+	}
+
+	bool App::canPick() const
+	{
+		if (inPlayer || askQuit || menu || slotOpen || sound.page() != Sound::Page::Shut) return false;
+		const SetList* l = setList();
+		return l ? l->fromSite() : tab == Tab::Shows;
+	}
+
+	void App::togglePicks()
+	{
+		if (!canPick()) return;
+		fling = 0;
+		if (SetList* l = setList()) { l->picks = !l->picks; loadMore(*l, true); }
+		else
+		{
+			showPicks = !showPicks;
+			loadNames(0);
+			clampScroll();
+		}
+		changed();
 	}
 
 	void App::choose(int w, const Name& n)
@@ -118,13 +173,15 @@ namespace ba
 		SetList& l = chosen[w];
 		picked[w] = true;
 		Kind kind = kindOfNames();
-		if (l.key != n.key || l.kind != kind || l.err != Err::None)
+		bool picks = tab == Tab::Shows && showPicks;		// the page begins as the list it was opened from
+		if (l.key != n.key || l.kind != kind || l.picks != picks || l.err != Err::None)
 		{
 			l = SetList();
 			l.kind = kind;
 			l.key = n.key;
 			l.title = n.name;
 			l.from = n;
+			l.picks = picks;
 			loadMore(l, true);
 		}
 		fling = 0;
@@ -756,7 +813,12 @@ namespace ba
 	{
 		if (state == State::Playing && !isLive) heardFor += std::min<int64_t>(1000, std::max<int64_t>(0, now - lastTick)) / 1000.0;
 		lastTick = now;
-		if (holdAt && now - holdAt >= HoldMs) { holdAt = 0; hold(now); }
+		if (holdAt && now - holdAt >= HoldMs)
+		{
+			holdAt = 0;
+			if (holdBtn == Btn::A) hold(now);
+			else togglePicks();
+		}
 		if (touchAt && drag == Drag::Press && now - touchAt >= HoldMs)
 		{
 			// A finger held on a row, or on the name of the set that plays
@@ -866,13 +928,13 @@ namespace ba
 	void App::button(Btn b, int64_t now, bool repeat)
 	{
 		holdAt = 0;
-		if (b == Btn::A && !repeat && canHold()) { holdAt = now; return; }
+		if (!repeat && ((b == Btn::A && canHold()) || (b == Btn::Y && canPick() && !inNames()))) { holdAt = now; holdBtn = b; return; }
 		press(b, now, repeat);
 	}
 
 	void App::release(Btn b, int64_t now)
 	{
-		if (b != Btn::A || !holdAt) return;
+		if (!holdAt || b != holdBtn) return;
 		holdAt = 0;
 		press(b, now, false);
 	}
@@ -990,7 +1052,10 @@ namespace ba
 			else moveCursor(5 * d);
 			break;
 		}
-		case Btn::Y: if (SetList* l = setList(); l && l->kind != Kind::Search && l->kind != Kind::Mine) { l->newest = !l->newest; loadMore(*l, true); } break;
+		case Btn::Y:
+			if (SetList* l = setList(); l && l->fromSite()) { l->newest = !l->newest; loadMore(*l, true); }
+			else if (inNames()) togglePicks();
+			break;
 		case Btn::A: activate(now); break;
 		default: break;
 		}
@@ -1130,12 +1195,15 @@ namespace ba
 			if (lay::dayBack.has(x, y)) { moveDay(-1); return; }
 			if (lay::dayOn.has(x, y)) { moveDay(1); return; }
 		}
-		else if (setList() && setList()->kind != Kind::Search && setList()->kind != Kind::Mine)
+		else if (setList() && setList()->fromSite())
 		{
-			if (tab != Tab::Sets && lay::star.has(x, y)) { starPage(); return; }
-			if (lay::order.has(x, y)) { button(Btn::Y, now); return; }
-			if (tab != Tab::Sets && lay::headBack.has(x, y)) { button(Btn::B, now); return; }
+			bool page = tab != Tab::Sets;
+			if (page && lay::star.has(x, y)) { starPage(); return; }
+			if ((page ? lay::pagePicks : lay::picks).has(x, y)) { togglePicks(); return; }
+			if ((page ? lay::pageOrder : lay::order).has(x, y)) { press(Btn::Y, now, false); return; }
+			if (page && lay::headBack.has(x, y)) { button(Btn::B, now); return; }
 		}
+		else if (canPick() && lay::picks.has(x, y)) { togglePicks(); return; }
 		if (lay::list.has(x, y) && rows())
 		{
 			int i = (int)((y - lay::list.y + rows()->scroll) / lay::RowH), n = rowCount();

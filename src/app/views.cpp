@@ -252,6 +252,13 @@ namespace ba
 				}
 		}
 
+		// Staff picks only, or everything
+		void picksKey(Canvas& c, const Rect& r, const char* name, bool on)
+		{
+			c.text(name, r.x + r.w / 2, HeadY, Font::Small, on ? Accent : Dim, Align::Center);
+			if (on) c.fill({r.x + 8, r.y + 31, r.w - 16, 2}, Accent);
+		}
+
 		void setsView(Canvas& c, const App& app, const SetList& l)
 		{
 			bool mine = l.kind == Kind::Mine, log = mine && !app.mine;
@@ -259,15 +266,17 @@ namespace ba
 			else if (mine) mineHead(c, app);
 			else
 			{
-			int right = c.text(l.newest ? "Newest first" : "Oldest first", 624, HeadY, Font::Small, Dim, Align::Right);
-			std::string n = l.total ? count(l.total, "set") : "";
-			if (l.kind == Kind::All) c.text(n, 22, HeadY, Font::Small, Dim);
+			bool page = l.kind != Kind::All;
+			std::string n = l.total ? count(l.total, "set") : "", order = l.newest ? "Newest" : "Oldest";
+			c.text(page ? order : order + " first", 624, HeadY, Font::Small, Dim, Align::Right);
+			picksKey(c, page ? lay::pagePicks : lay::picks, page ? "Picks" : "Staff picks", l.picks);
+			if (!page) c.text(n, 22, HeadY, Font::Small, Dim);
 			else
 			{
 				c.pixels(art::back, 22, HeadY, Accent);
 				bool star = app.library.has(l.kind, l.key);
 				c.pixels(star ? art::starOn : art::starOff, lay::star.x + lay::star.w / 2, HeadY, star ? Accent : Text);
-				int room = std::min(624 - right - 20, lay::star.x) - 40, w = n.empty() ? 0 : c.width(n, Font::Small) + 14;
+				int room = lay::star.x - 40, w = n.empty() ? 0 : c.width(n, Font::Small) + 14;
 				w = c.text(l.title, 40, HeadY, Font::Body, Text, Align::Left, room - w);
 				c.text(n, 40 + w + 14, HeadY, Font::Small, Dim);
 			}
@@ -295,20 +304,21 @@ namespace ba
 				if (!row(c, l, i, s.title, sub, col, 628, mark, part)) break;
 			}
 			if (mine) { if (!size) mineEmpty(c, app.mine); }
-			else listNote(c, l, size, l.err, l.loading ? (l.kind == Kind::Search && !size ? "Searching..." : "Loading sets...") : size ? "" : l.kind == Kind::Search ? "Nothing found" : "No recordings yet");
+			else listNote(c, l, size, l.err, l.loading ? (l.kind == Kind::Search && !size ? "Searching..." : "Loading sets...") : size ? "" : l.kind == Kind::Search ? "Nothing found" : l.picks ? "No staff picks" : "No recordings yet");
 			c.clip(nullptr);
 			scrollBar(c, l.scroll, std::max(l.total, size));
 		}
 
 		void namesView(Canvas& c, const App& app)
 		{
-			bool artists = app.tab == Tab::Artists;
+			bool artists = app.tab == Tab::Artists, picks = app.tab == Tab::Shows && app.showPicks;
 			const NameList& l = app.nameList();
 			int size = (int)l.names.size();
 			bool mine = app.tab == Tab::Mine, search = app.tab == Tab::Search || mine;
 			if (mine) mineHead(c, app);
 			else if (search) searchHead(c, app);
 			else if (size) c.text(count(size, artists ? "artist" : "show"), 22, HeadY, Font::Small, Dim);
+			if (app.tab == Tab::Shows) picksKey(c, lay::picks, "Staff picks", picks);
 			if (l.loading && size && !search) c.text("Loading more...", 624, HeadY, Font::Small, Dim, Align::Right);
 			c.clip(&lay::list);
 			for (int i = std::max(0, (int)(l.scroll / lay::RowH)); i < size; i++)
@@ -316,7 +326,7 @@ namespace ba
 				const Name& n = l.names[i];
 				bool gone = app.gone(i);
 				Mark mark = !gone && app.library.has(app.kindOfNames(), n.key) ? Mark::Star : Mark::None;
-				if (!row(c, l, i, n.name, gone ? "Removed · A puts it back" : join(n.sets ? count(n.sets, "set") : "", n.note, " · "), gone ? Dim : Text, search ? 628 : 590, mark)) break;
+				if (!row(c, l, i, n.name, gone ? "Removed · A puts it back" : join(picks ? count(n.picks, "staff pick") : n.sets ? count(n.sets, "set") : "", n.note, " · "), gone ? Dim : Text, search ? 628 : 590, mark)) break;
 			}
 			if (mine) { if (!size) mineEmpty(c, app.mine); }
 			else listNote(c, l, size, l.err, l.loading && !size ? (search ? "Searching..." : "Loading...") : search && !size ? "Nothing found" : "");
@@ -601,6 +611,7 @@ namespace ba
 			bool any = !app.nameList().names.empty();
 			if (app.tab == Tab::Mine) mineHints(c, app, any, "Sets", "Favorite");
 			else if (app.tab == Tab::Search) hints(c, {{"A", "Sets"}, {"Hold A", "Favorite"}, {"Left Right", "Kind"}, {"X", "Keyboard"}, {"B", "Back"}});
+			else if (app.tab == Tab::Shows) hints(c, {{"A", "Sets"}, {"Hold A", "Favorite"}, {"Y", app.showPicks ? "All" : "Picks"}, {"Left Right", "Letter"}, {"X", "Search"}});
 			else hints(c, {{"A", "Sets"}, {"Hold A", "Favorite"}, {"Left Right", "Letter"}, {"L R", "Tabs"}, {"X", "Search"}});
 		}
 		else if (const SetList* l = app.setList())
@@ -608,7 +619,7 @@ namespace ba
 			setsView(c, app, *l);
 			if (l->kind == Kind::Mine) mineHints(c, app, !l->sets.empty(), "Play", "More");
 			else if (l->kind == Kind::Search) hints(c, {{"A", "Play"}, {"Hold A", "More"}, {"Left Right", "Kind"}, {"X", "Keyboard"}, {"B", "Back"}});
-			else hints(c, {{"A", "Play"}, {"Hold A", "More"}, {"Y", l->newest ? "Oldest" : "Newest"}, {"L R", "Tabs"}, {"X", "Search"}, {"B", app.tab == Tab::Sets ? "Close" : "Back"}});
+			else hints(c, {{"A", "Play"}, {"Hold A", "More"}, {"Y", l->newest ? "Oldest" : "Newest"}, {"Hold Y", l->picks ? "All" : "Picks"}, {"L R", "Tabs"}, {"X", "Search"}});
 		}
 	}
 }

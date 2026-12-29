@@ -91,6 +91,21 @@ int main()
 	std::string ask;
 	for (char c : setsRequest("", true, 16, Kind::Artist, "$x")) if (c > ' ') ask += c;
 	CHECK(ask == "[{\"limit\":16,\"order\":\"date:desc\",\"filters\":{\"artists\":[\"$$x\"]},\"staffChoice\":false}]");
+	ask.clear();
+	for (char c : setsRequest("c", false, 16, Kind::Show, "x", true)) if (c > ' ') ask += c;
+	CHECK(ask == "[{\"limit\":16,\"cursor\":\"c\",\"order\":\"date:asc\",\"filters\":{\"shows\":[\"x\"]},\"staffChoice\":true}]");
+	// Shows with staff picks: counted over two pages, kept for a day, and in order next to the list of all shows
+	Set zed, freq, none;
+	zed.show = zed.showKey = "Zed"; freq.show = "Freq"; freq.showKey = "$Freq";
+	std::vector<Name> picked, kept, inOrder;
+	countPicks(picked, {zed, none, freq});
+	countPicks(picked, {zed});
+	CHECK(picked.size() == 2 && picked[0].key == "Zed" && picked[0].picks == 2 && picked[1].key == "$Freq" && picked[1].picks == 1);
+	std::string keptText = picksText(picked, 1798300000);
+	CHECK(readPicks(keptText, 1798300000 + 86399, kept) && kept.size() == 2 && kept[0].picks == 2 && kept[1].name == "Freq" && kept[1].key == "$Freq" && !kept[1].sets);
+	CHECK(!readPicks(keptText, 1798300000 + 86400, kept) && !readPicks(keptText, 1798299999, kept) && !readPicks("", 1798300000, kept) && !readPicks(keptText.substr(0, 40), 1798300000, kept));
+	mergeNames(inOrder, picked);
+	CHECK(inOrder.size() == 2 && inOrder[0].name == "Freq" && inOrder[1].picks == 2);
 	SetPage sp;
 	CHECK(readSets("1:{\"total\":3,\"limit\":1,\"skip\":1,\"items\":[{\"sys\":{\"id\":\"a\"},\"title\":\"T\"}]}", sp) && sp.next == "2");
 	CHECK(readSets("1:{\"total\":2,\"limit\":1,\"skip\":1,\"items\":[{\"sys\":{\"id\":\"a\"},\"title\":\"T\"}]}", sp) && sp.next.empty());

@@ -196,6 +196,11 @@ int main()
 		CHECK(l.recent.size() == 2 && !l.find("a") && l.unfinished()->set.id == "b" && Library(keep).recent.size() == 1);
 		l.putBack("a"); l.flush();
 		CHECK(l.resumeAt("a") == 995 && Library(keep).recent.size() == 2);
+		l.setAside(); l.flush();		// off the bar on Live, but not out of Recent, also after a restart
+		CHECK(!l.unfinished() && l.recent.size() == 2 && l.resumeAt("a") == 995 && !Library(keep).unfinished() && Library(keep).resumeAt("a") == 995);
+		l.heard(make("a"), 1010, 3600, 1798300500); l.flush();		// heard again: offered again, and only this one
+		CHECK(l.unfinished()->set.id == "a" && Library(keep).unfinished()->set.id == "a");
+		l.remove("a"); CHECK(!l.unfinished()); l.putBack("a");
 		l.finished("b");
 		l.toggle(make("b"));
 		CHECK(!l.has("b") && l.sets.size() == 2);

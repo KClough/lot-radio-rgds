@@ -21,6 +21,15 @@ namespace ba
 			c.fill({cx + 3, cy - 11, 6, 22}, col);
 		}
 
+		void trashSign(Canvas& c, int cx, int cy, Color col, Color back)
+		{
+			c.fill({cx - 3, cy - 11, 6, 2}, col);
+			c.roundRect({cx - 10, cy - 8, 20, 3}, col, 1);
+			c.roundRect({cx - 8, cy - 3, 16, 15}, col, 3);
+			c.fill({cx - 8, cy - 3, 16, 4}, col);
+			for (int x : {-4, 0, 4}) c.fill({cx + x - 1, cy, 2, 9}, back);
+		}
+
 		// The key that starts, pauses or stops
 		void transport(Canvas& c, const App& app, int cx, int cy, Color col)
 		{
@@ -81,7 +90,7 @@ namespace ba
 		enum class Mark { None, Star, Check };
 
 		// One row: false when it is below the list. part: how much of a set was heard, 0 to 1
-		bool row(Canvas& c, const Rows& r, int i, const std::string& name, const std::string& sub, Color col, int w = 628, Mark mark = Mark::None, double part = 0)
+		bool row(Canvas& c, const Rows& r, int i, const std::string& name, const std::string& sub, Color col, int w = 628, Mark mark = Mark::None, double part = 0, bool trash = false)
 		{
 			int y = lay::list.y + (int)(i * lay::RowH - r.scroll);
 			if (y >= lay::list.y + lay::list.h) return false;
@@ -89,6 +98,11 @@ namespace ba
 			{
 				c.roundRect({6, y + 2, w, lay::RowH - 4}, Panel, 10);
 				c.fill({6, y + 12, 4, lay::RowH - 24}, Accent);
+			}
+			if (trash)
+			{
+				trashSign(c, 640 - lay::TrashW / 2, y + 30, Dim, i == r.cursor ? Panel : Back);
+				w -= lay::TrashW - 12;
 			}
 			int room = w - 32 - (mark == Mark::None ? 0 : 34);
 			c.text(name, 22, y + (sub.empty() ? 30 : 20), Font::Body, col, Align::Left, room);
@@ -126,9 +140,10 @@ namespace ba
 		void waitingBar(Canvas& c, const Heard& h)
 		{
 			c.fill(lay::mini, Panel);
-			c.text(h.set.title, 16, lay::mini.y + 21, Font::Body, Text, Align::Left, 530);
+			c.text(h.set.title, 16, lay::mini.y + 21, Font::Body, Text, Align::Left, 470);
 			std::string left = lengthText(h.set.length - h.pos);
-			c.text("Continue at " + clockText(h.pos) + (left.empty() ? "" : " · " + left + " left"), 16, lay::mini.y + 46, Font::Small, Dim, Align::Left, 530);
+			c.text("Continue at " + clockText(h.pos) + (left.empty() ? "" : " · " + left + " left"), 16, lay::mini.y + 46, Font::Small, Dim, Align::Left, 470);
+			trashSign(c, lay::miniTrash.x + lay::miniTrash.w / 2, lay::miniTrash.y + lay::miniTrash.h / 2, Dim, Panel);
 			c.roundRect(lay::miniKey, Line, 12);
 			c.pixels(art::play, lay::miniKey.x + lay::miniKey.w / 2, lay::miniKey.y + lay::miniKey.h / 2, Accent);
 		}
@@ -283,7 +298,7 @@ namespace ba
 				}
 				if (app.gone(i)) { sub = "Removed · A puts it back"; col = Dim; part = 0; mark = Mark::None; }
 				else if (on) col = Accent;
-				if (!row(c, l, i, s.title, sub, col, 628, mark, part)) break;
+				if (!row(c, l, i, s.title, sub, col, 628, mark, part, log && !app.gone(i))) break;
 			}
 			if (mine) { if (!size) mineEmpty(c, app.mine); }
 			else listNote(c, l, size, l.err, l.loading ? (l.kind == Kind::Search && !size ? "Searching..." : "Loading sets...") : size ? "" : l.kind == Kind::Search ? "Nothing found" : l.picks ? "No staff picks" : "No recordings yet");

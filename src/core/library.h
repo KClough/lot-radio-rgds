@@ -8,7 +8,7 @@
 
 namespace ba
 {
-	struct Heard { Set set; double pos = 0; bool done = false; int64_t at = 0; bool gone = false; };		// at: unix seconds
+	struct Heard { Set set; double pos = 0; bool done = false; int64_t at = 0; bool gone = false, aside = false; };		// at: unix seconds. aside: not offered on Live until it is heard again
 	template<class T> struct Favorite { T item; bool gone = false; };
 
 	// Entries that are taken away stay as "gone" until tidy(), so that they can be put back. They are not saved
@@ -32,6 +32,7 @@ namespace ba
 		void heard(const Set& s, double pos, double length, int64_t clock);	// adds it, or moves it to the front
 		void finished(const std::string& id);
 		void savePlace();
+		void setAside();						// nothing to go on with on Live. The sets stay in recent, with their places
 		void remove(const std::string& id);
 		void putBack(const std::string& id);
 		void clear();

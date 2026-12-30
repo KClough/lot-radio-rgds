@@ -414,6 +414,8 @@ namespace ba
 		changed();
 	}
 
+	void App::discard(const std::string& id) { library.remove(id); if (current.id == id) logging = false; }
+
 	void App::act(Act a, int64_t now)
 	{
 		bool on = !isLive && active() && current.id == menuSet.id;
@@ -431,7 +433,7 @@ namespace ba
 			if (!who) showPicks = false;
 			choose(which(), n);
 		}
-		else if (a == Act::Remove) { library.remove(menuSet.id); if (current.id == menuSet.id) logging = false; }
+		else if (a == Act::Remove) discard(menuSet.id);
 		else if (on) { seekTo(0, now, 0); openPlayer(); }
 		else playSet(menuSet, now, true);
 		refreshMine();
@@ -1182,6 +1184,7 @@ namespace ba
 			}
 			if (lay::words.has(x, y)) { typing = true; changed(); return; }
 		}
+		if (tab == Tab::Live && waiting() && lay::miniTrash.has(x, y)) { library.setAside(); changed(); return; }
 		if (tab == Tab::Live && waiting() && lay::mini.has(x, y)) { goOn(now); return; }
 		if (tab == Tab::Mine && !picked[3])
 			for (int i = 0; i < 4; i++) if (lay::mine[i].has(x, y)) { setMine(i); return; }
@@ -1210,7 +1213,14 @@ namespace ba
 		if (lay::list.has(x, y) && rows())
 		{
 			int i = (int)((y - lay::list.y + rows()->scroll) / lay::RowH), n = rowCount();
-			if (i < n) { rows()->cursor = i; activate(now); }
+			if (i < n && tab == Tab::Mine && !picked[3] && !mine && x >= 640 - lay::TrashW && !gone(i))
+			{
+				rows()->cursor = i;
+				discard(std::string(mineSets[0].sets[i].id));
+				refreshMine();
+				changed();
+			}
+			else if (i < n) { rows()->cursor = i; activate(now); }
 			else if (setList() && setList()->err != Err::None) loadMore(*setList(), false);
 			else if (inNames() && nameList().err != Err::None) { rows()->cursor = 0; activate(now); }
 		}

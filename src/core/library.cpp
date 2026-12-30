@@ -147,6 +147,7 @@ namespace ba
 			h.pos = (double)whole(e["pos"]);
 			h.done = e["done"].boolean(false);
 			h.at = whole(e["at"]);
+			h.aside = e["aside"].boolean(false);
 			recent.push_back(std::move(h));
 		}
 		for (auto& e : j["sets"].a) { Favorite<Set> f; if (toSet(e, f.item)) sets.push_back(std::move(f)); }
@@ -166,7 +167,14 @@ namespace ba
 	void Library::save() const
 	{
 		Json r = Json::array(), s = Json::array(), j = Json::object();
-		for (auto& h : recent) if (!h.gone) r.a.push_back(std::move(Json::object().set("set", fromSet(h.set)).set("pos", number(h.pos)).set("done", h.done).set("at", number((double)h.at))));
+		for (auto& h : recent)
+		{
+			if (h.gone) continue;
+			Json o = Json::object();
+			o.set("set", fromSet(h.set)).set("pos", number(h.pos)).set("done", h.done).set("at", number((double)h.at));
+			if (h.aside) o.set("aside", true);
+			r.a.push_back(std::move(o));
+		}
 		for (auto& f : sets) if (!f.gone) s.a.push_back(fromSet(f.item));
 		j.set("recent", r).set("sets", s);
 		for (auto* l : {&shows, &artists})
@@ -195,7 +203,7 @@ namespace ba
 
 	const Heard* Library::unfinished() const
 	{
-		for (auto& h : recent) if (!h.gone && !h.done && !h.set.url.empty()) return &h;
+		for (auto& h : recent) if (!h.gone && !h.done && !h.aside && !h.set.url.empty()) return &h;
 		return nullptr;
 	}
 
@@ -215,11 +223,11 @@ namespace ba
 		if (isNew) { recent.insert(recent.begin(), Heard()); recent[0].set = s; }
 		else if (moved) std::rotate(recent.begin(), recent.begin() + i, recent.begin() + i + 1);
 		Heard& h = recent[0];
-		bool other = isNew || moved || h.done != done || h.gone;
+		bool other = isNew || moved || h.done != done || h.gone || h.aside;
 		if (length > 0) h.set.length = length;
 		h.pos = pos;
 		h.done = done;
-		h.gone = false;
+		h.gone = h.aside = false;
 		h.at = clock;
 		if (!other) return;
 		if ((int)recent.size() > Most) recent.pop_back();
@@ -230,6 +238,13 @@ namespace ba
 	void Library::finished(const std::string& id)
 	{
 		for (auto& h : recent) if (h.set.id == id && !h.done) { h.done = true; revision++; save(); }
+	}
+
+	void Library::setAside()
+	{
+		for (auto& h : recent) if (!h.done) h.aside = true;
+		revision++;
+		save();
 	}
 
 	void Library::remove(const std::string& id)

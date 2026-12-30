@@ -24,11 +24,12 @@ namespace ba
 		constexpr Rect tab[Tabs] = {{0, 0, 54, 48}, {54, 0, 88, 48}, {142, 0, 88, 48}, {230, 0, 99, 48}, {329, 0, 122, 48}, {451, 0, 133, 48}, {584, 0, 56, 48}};
 		constexpr Rect head{0, 48, 640, 34}, order{484, 48, 156, 34}, picks{324, 48, 144, 34}, mine[4] = {{0, 48, 160, 34}, {160, 48, 160, 34}, {320, 48, 160, 34}, {480, 48, 160, 34}}, headBack{0, 48, 396, 34}, dayBack{0, 48, 200, 34}, dayOn{440, 48, 200, 34};
 		constexpr Rect star{396, 48, 64, 34}, pagePicks{460, 48, 80, 34}, pageOrder{540, 48, 100, 34};		// on the page of a show or artist
-		constexpr Rect list{0, 82, 640, 300}, mini{0, 382, 640, 62}, miniKey{568, 386, 60, 54}, hints{0, 446, 640, 34};
+		constexpr Rect list{0, 82, 640, 300}, mini{0, 382, 640, 62}, miniKey{568, 386, 60, 54}, miniTrash{500, 386, 60, 54}, hints{0, 446, 640, 34};
 		// Search: what is looked for, the words, and the keys. Columns are half a key wide
 		constexpr Rect scope[3] = {{240, 48, 130, 34}, {370, 48, 125, 34}, {495, 48, 145, 34}}, words{0, 48, 240, 34};
 		constexpr Rect field{12, 88, 616, 46}, wipe{572, 88, 56, 46}, keys{4, 142, 632, 300};
 		constexpr int KeyRows = KeyPad::Rows, KeyCols = KeyPad::Cols, KeyH = 60;
+		constexpr int TrashW = 60;		// at the right end of the rows of Recent
 		constexpr Rect livePlay{220, 212, 200, 64};
 		constexpr Rect back{0, 0, 130, 48}, setStar{140, 4, 64, 40}, setTitle{0, 48, 640, 60}, bar{28, 136, 584, 8}, barTouch{8, 112, 624, 48};
 		constexpr Rect rew{112, 176, 110, 56}, play{265, 176, 110, 56}, fwd{418, 176, 110, 56};
@@ -166,6 +167,7 @@ namespace ba
 		void refreshMine();
 		void setMine(int m);
 		void listen(int64_t now, bool save);	// notes how far the set was heard
+		void discard(const std::string& id);		// from Recent
 		void goOn(int64_t now);			// with the last unfinished set
 		SetList* setList() { return const_cast<SetList*>(((const App*)this)->setList()); }
 		NameList& nameList() { return const_cast<NameList&>(((const App*)this)->nameList()); }

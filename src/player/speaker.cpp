@@ -1,4 +1,5 @@
 #include "speaker.h"
+#include "core/priority.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -285,6 +286,8 @@ namespace ba
 	// SDL의 소리 스레드
 	void Speaker::mix(int16_t* out, int frames)
 	{
+		static thread_local bool first = true;		// each opened device has a thread of its own
+		if (first) { rank(Rank::Sound); first = false; }
 		memset(out, 0, frames * 4);
 		std::lock_guard<std::mutex> l(mixLock);
 		if (!cast)

@@ -27,7 +27,7 @@ tar -xOf "$ROOT/.deps/dl/ffmpeg-7.1.3.tar.xz" ffmpeg-7.1.3/COPYING.LGPLv3 > "$G/
 tar -xOf "$ROOT/.deps/dl/ffmpeg-7.1.3.tar.xz" ffmpeg-7.1.3/COPYING.GPLv3 > "$G/licenses/FFmpeg-COPYING.GPLv3.txt"
 tar -xOf "$ROOT/.deps/dl/mbedtls-3.6.8.tar.bz2" mbedtls-3.6.8/LICENSE > "$G/licenses/MbedTLS-LICENSE.txt"
 tar -xOf "$ROOT/.deps/dl/libprojectM-4.1.8.tar.gz" libprojectM-4.1.8/LICENSE.txt > "$G/licenses/projectM-LICENSE.txt"
-cp "$ROOT/packaging/projectm-fbo.patch" "$G/licenses/projectM-changes.patch"
+cat "$ROOT/packaging/projectm-fbo.patch" "$ROOT/packaging/projectm-speed.patch" > "$G/licenses/projectM-changes.patch"
 # Nothing may be needed that the handheld does not have
 for n in $(readelf -d "$G"/bin/* "$G"/lib/* | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | sort -u); do
 	[ -f "$G/lib/$n" ] || case $n in libc.so.6|libm.so.6|ld-linux-aarch64.so.1|libSDL2-2.0.so.0|libfreetype.so.6|libz.so.1|libEGL.so.1|libGLESv2.so.2) ;; *) echo "unexpected library: $n"; exit 1 ;; esac

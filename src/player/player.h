@@ -44,6 +44,8 @@ namespace ba
 		virtual int64_t lastOutput() const = 0;		// when the last picture was shown, in SDL-independent milliseconds
 		virtual int64_t clockMs() const = 0;		// the clock lastOutput uses
 		virtual bool waiting() const = 0;			// playing, but the AirPlay speaker has not reached the sound yet. The picture stands still
+		virtual int gaps() const { return 0; }		// how often the sound ran dry since the start
+		virtual std::string soundReport() { return ""; }	// for the log: since the last call
 	};
 
 	std::unique_ptr<Player> makePlayer(const std::string& caFile, int maxHeight, std::shared_ptr<Speaker> speaker);

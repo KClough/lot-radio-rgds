@@ -289,6 +289,40 @@ namespace ba
 		}
 	}
 
+	void Canvas::triangle(const float (&p)[3][2], float radius, Color c)
+	{
+		constexpr float Pi = 3.14159265f;
+		constexpr int Steps = 10;		// per corner
+		float area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+		int order[3] = {0, area > 0 ? 1 : 2, area > 0 ? 2 : 1};		// clockwise on the screen
+		std::vector<SDL_Vertex> v;
+		std::vector<int> n;
+		SDL_Color full{c.r, c.g, c.b, c.a}, none{c.r, c.g, c.b, 0};
+		auto put = [&](float x, float y, SDL_Color k) { v.push_back({{offX + x * scale, offY + y * scale}, k, {0, 0}}); };
+		put((p[0][0] + p[1][0] + p[2][0]) / 3, (p[0][1] + p[1][1] + p[2][1]) / 3, full);
+		float soft = 1 / scale;		// one pixel
+		for (int i = 0; i < 3; i++)
+		{
+			const float *a = p[order[(i + 2) % 3]], *b = p[order[i]], *d = p[order[(i + 1) % 3]];
+			float from = std::atan2(b[1] - a[1], b[0] - a[0]) - Pi / 2, to = std::atan2(d[1] - b[1], d[0] - b[0]) - Pi / 2;
+			while (to < from) to += 2 * Pi;
+			for (int k = 0; k <= Steps; k++)
+			{
+				float w = from + (to - from) * k / Steps, x = std::cos(w), y = std::sin(w);
+				put(b[0] + x * radius, b[1] + y * radius, full);
+				put(b[0] + x * (radius + soft), b[1] + y * (radius + soft), none);
+			}
+		}
+		int m = 3 * (Steps + 1);
+		for (int i = 0; i < m; i++)
+		{
+			int a = 1 + i * 2, b = 1 + (i + 1) % m * 2;
+			for (int k : {0, a, b, a, a + 1, b, b, a + 1, b + 1}) n.push_back(k);
+		}
+		SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+		SDL_RenderGeometry(ren, nullptr, v.data(), (int)v.size(), n.data(), (int)n.size());
+	}
+
 	void Canvas::box(Rect r, Color c)
 	{
 		if (modern) { roundRect(r, c, 10); return; }

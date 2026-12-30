@@ -36,11 +36,8 @@ namespace ba
 		return false;
 	}
 
-	static std::string text(const Json& j)
+	std::string shown(const std::string& s)
 	{
-		std::string s = j.str();
-		if (startsWith(s, "$$")) s.erase(0, 1);		// how a text that begins with $ is sent
-		else if (startsWith(s, "$")) return "";		// a reference to another row; none of the short texts used here is one
 		// The fonts have no colour emoji, and the invisible characters that go with them would show as boxes
 		std::string out;
 		for (size_t i = 0; i < s.size();)
@@ -52,6 +49,14 @@ namespace ba
 			out += utf8(c);
 		}
 		return trim(out);
+	}
+
+	static std::string text(const Json& j)
+	{
+		std::string s = j.str();
+		if (startsWith(s, "$$")) s.erase(0, 1);		// how a text that begins with $ is sent
+		else if (startsWith(s, "$")) return "";		// a reference to another row; none of the short texts used here is one
+		return shown(s);
 	}
 
 	static std::string names(const Json& list)
@@ -129,6 +134,9 @@ namespace ba
 			if (!s.show.empty()) s.showKey = key(e["show"]["name"].str());
 			int64_t from = parseTime(e["startTimestamp"].str()), to = parseTime(e["endTimestamp"].str());
 			if (from && to > from) s.length = (double)(to - from);
+			s.start = from;
+			for (auto& i : (e["artists"]["items"].a.empty() ? e["show"]["artists"] : e["artists"])["items"].a)
+				if (std::string k = key(i["name"].str()); !k.empty()) s.artistKeys.push_back(k);
 			for (auto& t : e["tracklist"].a)
 			{
 				Track k;
@@ -193,8 +201,9 @@ namespace ba
 		return i;
 	}
 
-	int letterOf(const std::string& s)
+	int letterOf(const std::string& name)
 	{
+		std::string s = plain(name);
 		size_t i = firstPlain(s);
 		return i == s.size() || s[i] <= '9' ? 0 : (s[i] | 32) - 'a' + 1;
 	}
@@ -206,7 +215,7 @@ namespace ba
 		for (auto* v : {(const std::vector<Name>*)&list, &more})
 			for (auto& n : *v)
 			{
-				std::string low = lower(n.name);
+				std::string low = plain(n.name);
 				all.push_back({std::string(1, (char)('A' + letterOf(n.name))) + low.substr(firstPlain(low)) + "\n" + low, n});
 			}
 		std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.first < b.first; });

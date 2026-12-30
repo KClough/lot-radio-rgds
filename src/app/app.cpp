@@ -20,6 +20,7 @@ namespace ba
 		sound.start();
 		askLive(now);
 		loadMore(all, false);
+		loadNames(1);		// they come with the app; new sets are counted in the background
 		playLive(now);
 	}
 
@@ -65,21 +66,15 @@ namespace ba
 			site.askPicked(pickNames.tag);
 			changed();
 		}
-		NameList& l = names[w];
-		if (l.loading || l.done) return;
-		l.loading = true;
-		l.err = Err::None;
-		l.tag = ++lastTag;
-		site.askNames(l.tag, w ? Kind::Artist : Kind::Show, l.skip);
+		if (!index) for (auto& l : names) { l.loading = true; l.err = Err::None; }
+		site.askIndex();
 		changed();
 	}
 
-	// Pages of artists come one after another; then the residents, some of whom are past the site's first thousand; then the
-	// numbers of sets, which also bring names the lists do not have
 	bool App::answerNames(SiteAnswer& a)
 	{
 		for (NameList* h : {&hits[0], &hits[1]})
-			if (a.tag == h->tag)
+			if (a.type == SiteAnswer::Names && a.tag == h->tag)
 			{
 				h->loading = false;
 				h->err = a.err;
@@ -87,7 +82,7 @@ namespace ba
 				h->total = a.names.total;
 				return true;
 			}
-		if (a.tag == pickNames.tag)
+		if (a.type == SiteAnswer::Picked && a.tag == pickNames.tag)
 		{
 			pickNames.loading = false;
 			pickNames.err = a.err;
@@ -96,40 +91,26 @@ namespace ba
 			fitPicks();
 			return true;
 		}
-		int w = a.tag == names[0].tag ? 0 : a.tag == names[1].tag ? 1 : -1;
-		if (w < 0) return false;
-		NameList& l = names[w];
-		if (a.err != Err::None)
+		if (a.type != SiteAnswer::AllNames) return false;
+		if (a.index) index = a.index;
+		for (int w = 0; w < 2; w++)
 		{
+			NameList& l = names[w];
 			l.loading = false;
-			if (a.type == SiteAnswer::Names) l.err = a.err;
-			else l.done = true;		// the list is good enough without
-			return true;
+			l.err = index ? Err::None : a.err;
+			if (!a.index) continue;
+			std::string at = l.cursor > 0 && l.cursor < (int)l.names.size() ? l.names[l.cursor].key : "";
+			int before = l.cursor;
+			l.names = index->names[w];
+			l.total = (int)l.names.size();
+			l.done = true;
+			library.refresh(w ? Kind::Artist : Kind::Show, l.names);
+			if (at.empty()) continue;
+			for (size_t i = 0; i < l.names.size(); i++) if (l.names[i].key == at) { l.cursor = (int)i; break; }
+			l.scroll = std::max(0.0, l.scroll + (l.cursor - before) * lay::RowH);	// the same names stay in view
 		}
-		addNames(w, a.names.names);
-		library.refresh(w ? Kind::Artist : Kind::Show, a.names.names);
-		if (a.type == SiteAnswer::Names)
-		{
-			l.total = a.names.total;
-			l.skip += Site::pageOf(w ? Kind::Artist : Kind::Show);
-			if (!a.names.names.empty() && l.skip < std::min(l.total, Site::MostNames)) { site.askNames(l.tag, w ? Kind::Artist : Kind::Show, l.skip); return true; }
-		}
-		if (w && a.type == SiteAnswer::Names) site.askResidents(l.tag);
-		else if (a.type != SiteAnswer::Counts) site.askCounts(l.tag, w ? Kind::Artist : Kind::Show);
-		else { l.loading = false; l.done = true; }
+		fitPicks();
 		return true;
-	}
-
-	void App::addNames(int w, const std::vector<Name>& more)
-	{
-		NameList& l = names[w];
-		std::string at = l.cursor > 0 && l.cursor < (int)l.names.size() ? l.names[l.cursor].name : "";
-		int before = l.cursor;
-		mergeNames(l.names, more);
-		if (!w) fitPicks();
-		if (at.empty()) return;
-		for (size_t i = 0; i < l.names.size(); i++) if (l.names[i].name == at) { l.cursor = (int)i; break; }
-		l.scroll = std::max(0.0, l.scroll + (l.cursor - before) * lay::RowH);	// the same names stay in view
 	}
 
 	// The shows with staff picks get their notes and numbers of sets from the list of all shows
@@ -149,7 +130,7 @@ namespace ba
 
 	bool App::canPick() const
 	{
-		if (inPlayer || askQuit || menu || slotOpen || sound.page() != Sound::Page::Shut) return false;
+		if (inPlayer || askQuit || menu || slotOpen || vis.shown() || sound.page() != Sound::Page::Shut) return false;
 		const SetList* l = setList();
 		return l ? l->fromSite() : tab == Tab::Shows;
 	}
@@ -168,11 +149,13 @@ namespace ba
 		changed();
 	}
 
-	void App::choose(int w, const Name& n)
+	void App::choose(int w, const Name& name)
 	{
 		SetList& l = chosen[w];
 		picked[w] = true;
 		Kind kind = kindOfNames();
+		const Name* same = index ? index->exact(kind, name) : nullptr;		// spelled as the filter wants it
+		const Name n = same ? *same : name;
 		bool picks = tab == Tab::Shows && showPicks;		// the page begins as the list it was opened from
 		if (l.key != n.key || l.kind != kind || l.picks != picks || l.err != Err::None)
 		{
@@ -204,13 +187,6 @@ namespace ba
 
 	// The US layout of phones, two columns a key: A to L stand half a key in, and Delete is at the end of the last row of letters.
 	// A and L also take the touches beside them. '<' is Delete, '>' shows the results
-	int App::keyAt(int row, int col)
-	{
-		static const char* const chars[] = {"11223344556677889900", "qqwweerrttyyuuiioopp", "aaassddffgghhjjkklll", "'''zzxxccvvbbnnmm<<<", "&&--         ..>>>>>"};
-		char k = chars[row][col];
-		return k == ' ' ? KeySpace : k == '<' ? KeyDelete : k == '>' ? KeyGo : (int)k;
-	}
-
 	void App::edited(int64_t now)
 	{
 		searchAt = now + 600;
@@ -219,9 +195,9 @@ namespace ba
 
 	void App::pressKey(int k, int64_t now)
 	{
-		if (k == KeyGo) { showResults(now); return; }
-		if (k == KeyDelete) { if (query.empty()) return; query.pop_back(); }		// only the keys above can be in it, a byte each
-		else if (query.size() >= 40 || (k == KeySpace && (query.empty() || query.back() == ' '))) return;
+		if (k == KeyPad::Go) { showResults(now); return; }
+		if (k == KeyPad::Delete) { if (query.empty()) return; query.pop_back(); }		// only the keys above can be in it, a byte each
+		else if (query.size() >= 40 || (k == KeyPad::Space && (query.empty() || query.back() == ' '))) return;
 		else query += (char)k;
 		edited(now);
 	}
@@ -269,26 +245,14 @@ namespace ba
 
 	void App::searchButton(Btn b, int64_t now, bool repeat)
 	{
+		if (pad.move(b)) { changed(); return; }
 		switch (b)
 		{
-		case Btn::Up: keyRow = (keyRow + lay::KeyRows - 1) % lay::KeyRows; break;
-		case Btn::Down: keyRow = (keyRow + 1) % lay::KeyRows; break;
-		case Btn::Left: case Btn::Right:
-		{
-			// A key is one step, however wide. The middle of it decides which key is above and below
-			int k = keyAt(keyRow, keyCol), d = b == Btn::Left ? lay::KeyCols - 1 : 1, from, to;
-			do keyCol = (keyCol + d) % lay::KeyCols; while (keyAt(keyRow, keyCol) == k);
-			k = keyAt(keyRow, keyCol);
-			for (from = keyCol; from > 0 && keyAt(keyRow, from - 1) == k;) from--;
-			for (to = keyCol; to < lay::KeyCols - 1 && keyAt(keyRow, to + 1) == k;) to++;
-			keyCol = (from + to) / 2;
-			break;
-		}
-		case Btn::A: if (!repeat) pressKey(keyAt(keyRow, keyCol), now); break;
-		case Btn::Y: if (!repeat) pressKey(KeySpace, now); break;
+		case Btn::A: if (!repeat) pressKey(pad.key(), now); break;
+		case Btn::Y: if (!repeat) pressKey(KeyPad::Space, now); break;
 		case Btn::X: if (!repeat) showResults(now); break;
 		case Btn::B:
-			if (!query.empty()) pressKey(KeyDelete, now);
+			if (!query.empty()) pressKey(KeyPad::Delete, now);
 			else if (!repeat) setTab(before);
 			break;
 		default: break;
@@ -433,6 +397,8 @@ namespace ba
 	{
 		std::vector<Act> r{Act::StarSet};
 		if (!menuSet.showKey.empty()) r.push_back(Act::StarShow);
+		if (!menuSet.showKey.empty()) r.push_back(Act::OpenShow);
+		if (!menuSet.artistKeys.empty()) r.push_back(Act::OpenArtist);
 		if (menuPlace() >= 1 && !menuSet.url.empty()) r.push_back(Act::FromStart);
 		if (!inPlayer && tab == Tab::Mine && !mine && !picked[3]) { r.push_back(Act::Remove); r.push_back(Act::Clear); }
 		return r;
@@ -455,6 +421,16 @@ namespace ba
 		menu = a == Act::StarSet || a == Act::StarShow;		// stays, to show which star it was
 		if (a == Act::StarSet) library.toggle(menuSet);
 		else if (a == Act::StarShow) library.toggle(Kind::Show, {menuSet.show, menuSet.showKey, "", 0});
+		else if (a == Act::OpenShow || a == Act::OpenArtist)
+		{
+			bool who = a == Act::OpenArtist;
+			const std::string& key = who ? menuSet.artistKeys[0] : menuSet.showKey;
+			Name n{shown(key), key, "", 0};
+			inPlayer = slotOpen = false;
+			setTab(who ? Tab::Artists : Tab::Shows);
+			if (!who) showPicks = false;
+			choose(which(), n);
+		}
 		else if (a == Act::Remove) { library.remove(menuSet.id); if (current.id == menuSet.id) logging = false; }
 		else if (on) { seekTo(0, now, 0); openPlayer(); }
 		else playSet(menuSet, now, true);
@@ -488,7 +464,7 @@ namespace ba
 			return;
 		}
 		auto acts = menuActs();
-		int i = (y - lay::list.y) / lay::RowH;
+		int i = (y - lay::list.y) / menuRow();
 		if (y < 48 && x < 320) menu = false;
 		else if (lay::list.has(x, y) && i < (int)acts.size()) { menuCursor = i; act(acts[i], now); }
 	}
@@ -502,7 +478,7 @@ namespace ba
 
 	bool App::canHold() const
 	{
-		if (askQuit || menu || slotOpen || sound.page() != Sound::Page::Shut) return false;
+		if (askQuit || menu || slotOpen || vis.shown() || sound.page() != Sound::Page::Shut) return false;
 		if (inPlayer) return true;
 		return tab != Tab::Live && tab != Tab::Calendar && rowCount() > 0;
 	}
@@ -707,7 +683,10 @@ namespace ba
 			if (logging) library.finished(current.id);
 			resumeAt = 0;
 			target = -1;
-			changed();
+			// The last picture would stand still: the radio goes on with Live
+			logging = false;
+			if (inPlayer) { inPlayer = menu = false; setTab(Tab::Live); }	// who looks through a list stays there
+			playLive(lastTick);
 			return;
 		}
 		player.close();
@@ -798,7 +777,8 @@ namespace ba
 	void App::suspend(int64_t now)
 	{
 		sound.slept();
-		holdAt = touchAt = 0;
+		holdAt = visAt = touchAt = 0;
+		vis.letGo();
 		if (isLive) { if (active()) stop(); return; }
 		if (!active()) return;
 		listen(now, true);
@@ -819,12 +799,15 @@ namespace ba
 			if (holdBtn == Btn::A) hold(now);
 			else togglePicks();
 		}
+		if (visAt && now - visAt >= HoldMs) { visAt = 0; visualKey(3); }
+		if (vis.tick(now)) changed();
 		if (touchAt && drag == Drag::Press && now - touchAt >= HoldMs)
 		{
 			// A finger held on a row, or on the name of the set that plays
 			touchAt = 0;
 			int i = rows() && !inPlayer && lay::list.has(downX, downY) ? (int)((downY - lay::list.y + rows()->scroll) / lay::RowH) : -1;
-			if (canHold() && (inPlayer ? lay::setTitle.has(downX, downY) : i >= 0 && i < rowCount()))
+			if (!menu && !askQuit && visualAt(downX, downY) == 1) { drag = Drag::None; visualKey(3); }
+			else if (canHold() && (inPlayer ? lay::setTitle.has(downX, downY) : i >= 0 && i < rowCount()))
 			{
 				if (!inPlayer) rows()->cursor = i;
 				drag = Drag::None;
@@ -905,7 +888,8 @@ namespace ba
 	void App::visualKey(int i)
 	{
 		if (!visualsOk || !active() || (i && !visuals)) return;
-		if (i == 1) visualSkips++;
+		if (i == 1) vis.plan.step(1);
+		else if (i == 3) { vis.open(); menu = false; drag = Drag::None; fling = 0; }
 		else
 		{
 			bool& what = i ? visualFull : visuals;
@@ -919,7 +903,7 @@ namespace ba
 	{
 		if (!visualsOk || !active() || (!inPlayer && (tab != Tab::Live || slotOpen))) return -1;
 		if (!inPlayer && !visuals) return lay::visualLiveOff.has(x, y) ? 0 : -1;
-		for (int i = 0; i < (visuals ? 3 : 1); i++) if ((inPlayer ? lay::visualSet : lay::visualLive)[i].has(x, y)) return i;
+		for (int i = 0; i < (visuals ? 4 : 1); i++) if ((inPlayer ? lay::visualSet : lay::visualLive)[i].has(x, y)) return i;
 		return -1;
 	}
 
@@ -927,13 +911,16 @@ namespace ba
 
 	void App::button(Btn b, int64_t now, bool repeat)
 	{
-		holdAt = 0;
+		holdAt = visAt = 0;
 		if (!repeat && ((b == Btn::A && canHold()) || (b == Btn::Y && canPick() && !inNames()))) { holdAt = now; holdBtn = b; return; }
+		if (b == Btn::R2 && canVisuals() && showVisuals() && active()) { if (!repeat) visAt = now; return; }
 		press(b, now, repeat);
 	}
 
 	void App::release(Btn b, int64_t now)
 	{
+		if (vis.shown()) { vis.release(b, now); changed(); }
+		if (b == Btn::R2 && visAt) { visAt = 0; press(b, now, false); return; }
 		if (!holdAt || b != holdBtn) return;
 		holdAt = 0;
 		press(b, now, false);
@@ -945,6 +932,7 @@ namespace ba
 		{
 			if (repeat) return;
 			askQuit = !askQuit;
+			vis.letGo();
 			drag = Drag::None;
 			fling = 0;
 			changed();
@@ -962,6 +950,14 @@ namespace ba
 		{
 			if (b == Btn::Start) { if (!repeat) toggle(now); }
 			else sound.button(b, now, repeat);
+			changed();
+			return;
+		}
+		if (vis.shown())
+		{
+			if (b == Btn::Start) { if (!repeat) toggle(now); }
+			else if (b == Btn::L2) { if (!repeat) { vis.shut(); visualKey(0); } }
+			else vis.button(b, now, repeat);
 			changed();
 			return;
 		}
@@ -1072,6 +1068,13 @@ namespace ba
 			changed();
 			return;
 		}
+		if (vis.shown() && !askQuit)
+		{
+			if (t == Touch::Down) drag = Drag::None;
+			vis.touch(t, x, y, now);
+			changed();
+			return;
+		}
 		if (t == Touch::Down)
 		{
 			downX = x; downY = lastY = y;
@@ -1085,9 +1088,9 @@ namespace ba
 			{
 				// Keys work when the finger lands, so that fast typing is not lost
 				drag = Drag::None;
-				keyCol = std::min(lay::KeyCols - 1, (x - lay::keys.x) * lay::KeyCols / lay::keys.w);
-				keyRow = std::min(lay::KeyRows - 1, (y - lay::keys.y) / lay::KeyH);
-				pressKey(keyAt(keyRow, keyCol), now);
+				pad.col = std::min(lay::KeyCols - 1, (x - lay::keys.x) * lay::KeyCols / lay::keys.w);
+				pad.row = std::min(lay::KeyRows - 1, (y - lay::keys.y) / lay::KeyH);
+				pressKey(pad.key(), now);
 				changed();
 				return;
 			}

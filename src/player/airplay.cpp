@@ -1,5 +1,6 @@
 #include "airplay.h"
 #include "speaker.h"
+#include "core/priority.h"
 #include <SDL.h>
 #include <algorithm>
 #include <chrono>
@@ -169,6 +170,7 @@ namespace ba
 
 	void AirPlay::run()
 	{
+		rank(Rank::Sound);			// the sender program, which this thread starts, gets the same
 		for (;;)
 		{
 			AirPlayTarget target;

@@ -1,0 +1,65 @@
+Mandala 1	1	0
+Mandala 2	1	0
+Mandala 3	1	0
+Mandala 4	1	0
+Mandala 5	1	0
+Mandala 6	1	0
+Mandala 7	1	0
+Mandala 8	1	0
+Mandala 9	1	0
+Mandala 10	1	0
+Mandala 11	1	0
+Mandala 12	1	0
+Mandala 13	1	0
+Mandala 14	1	0
+Mandala 15	1	0
+Mandala 16	1	0
+Laser	1	0
+Laser with echo	1	0
+Laser with dots	1	0
+Laser and mandala	1	0
+Laser and warp	1	0
+Laser and vortex	1	0
+Laser and rings	1	0
+Laser and horizon	1	0
+Laser and bursts	1	0
+Laser and drift	1	0
+Ribbons	1	0
+Ribbons and warp	1	0
+Ribbons and vortex	1	0
+Ribbons and rings	1	0
+Ribbons and horizon	1	0
+Ribbons and bursts	1	0
+Ribbons and drift	1	0
+Fan	1	0
+Fan and warp	1	0
+Fan and vortex	1	0
+Fan and rings	1	0
+Fan and horizon	1	0
+Fan and bursts	1	0
+Fan and drift	1	0
+Demo stars 1	0	0
+Demo stars 2	0	0
+Demo stars 3	0	0
+Demo stars 4	0	0
+Demo stars 5	0	0
+Demo stars 6	0	0
+Demo stars 7	0	0
+Demo laser 1	1	0
+Demo laser 2	1	0
+Demo laser 3	1	0
+Demo stars 8	0	0
+Demo stars 9	0	0
+Demo laser 4	1	0
+Demo laser 5	1	0
+Demo laser 6	1	0
+Demo stars 10	0	0
+Demo laser 7	1	0
+Demo laser 8	1	0
+Demo stars 11	0	0
+Demo stars 12	0	0
+Demo stars 13	0	0
+Demo stars 14	0	0
+Demo stars 15	0	0
+Demo stars 16	0	0
+Demo laser 9	1	0

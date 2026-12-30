@@ -18,6 +18,8 @@ namespace ba
 		std::string artists, genres, location, show, showKey;	// showKey: as in Name, empty when the site names no show
 		double length = 0;				// seconds, 0 when not known
 		std::vector<Track> tracks;		// in order of time
+		std::vector<std::string> artistKeys;	// as in Name. A set without an artist belongs to the artists of its show; the site's own filter does it that way
+		int64_t start = 0;				// Unix seconds, 0 when not known
 	};
 
 	struct SetPage { std::vector<Set> sets; int total = 0; std::string next; };	// next: empty at the end
@@ -46,6 +48,7 @@ namespace ba
 	bool readPicks(const std::string& text, int64_t clock, std::vector<Name>& shows);	// false when they are older, or broken
 	// Adds to a list that is kept in order of letterOf and name
 	void mergeNames(std::vector<Name>& list, const std::vector<Name>& more);
+	std::string shown(const std::string& s);			// without what the fonts cannot draw
 	int letterOf(const std::string& name);			// 0 for digits and signs, 1-26 for A-Z
 	std::string dayText(const std::string& day);	// "2026-12-25": Fri, Dec 25, 2026
 	std::string plainText(const std::string& html);	// lines of text; those with only a link are left out

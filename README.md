@@ -11,7 +11,11 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
   - **Recent:** the last 100 sets you played for 30 seconds or more, with the time left. Each set goes on where you left it, also after Live or a restart. On Live, the bar at the bottom holds the last unfinished set.
   - **Favorites:** sets, shows and artists. Hold A, or a finger, on one in a list; or tap the star in a set and on the page of a show or artist.
   - **Removing:** hold A on a set in Recent. A removed row can be put back until you leave the list. Clearing all asks first.
-- **Visuals:** MilkDrop visuals that move with the music instead of the video, for Live and for sets. A new one comes every 25 seconds. Only the sound is fetched while they are on, which saves data and battery; when the video is turned on again the sound goes on, and the picture follows after a few seconds. The choice is remembered.
+- **Visuals:** pictures that move with the music instead of the video, for Live and for sets. Another one comes every 25 seconds. Only the sound is fetched while they are on, which saves data and battery; when the video is turned on again the sound goes on, and the picture follows after a few seconds. Once chosen they stay, also after a restart, until L2 brings the video back.
+  - **Engines:** MilkDrop with 10,329 presets, and the light synths of Jeff Minter: Virtual Light Machine, VLM-2, Neon, Psychedelia, Colourspace, Colourspace ST and Trip-A-Tron. **All** takes a random engine each time. VLM-2 and Neon need your own files: put `nuon.zip` and `dash.xex` into `banana/lotradio/engines` on the card.
+  - **The page for them:** hold R2, or tap **More**. Left and Right go back and on, held they jump to another group; Up and Down change the engine; A locks what is on, Y makes it a favorite; L and R choose what plays: everything, this group or your favorites; X opens the lists, and there X searches them by name.
+  - **Flashing:** "Limit flashing" is on from the start and leaves out the effects that flash hardest. Turning it off (Select on that page) shows a warning first. It cannot guarantee that the others do not flash: people with photosensitive epilepsy should not use the visuals.
+- **After a set** the radio goes on with Live.
 - **Sound output:** this device, an AirPlay speaker on the same Wi-Fi, or Bluetooth. X on the Live tab or in a set opens the choice. Left, Right or the volume buttons set the volume of the speaker or headphones.
   - **AirPlay:** the choice is kept for each Wi-Fi network, and a speaker is never tried on another one. If a speaker drops out, the sound goes on here until you choose the speaker again. The picture waits for the speaker, so sound and picture start about three seconds after Play. The volume is the speaker's own, up to 100%. Speakers that ask for a code, such as Apple TV, do not work.
   - **Bluetooth:** headphones and speakers are found, paired and connected from the list; put a new one in pairing mode first. If Bluetooth is off, the app asks before turning it on, and it then stays on in BananaOS. The picture waits for the headphones' delay. Their own buttons work too: play and pause, and in a set the next and previous track. "This device's speaker" disconnects them.
@@ -20,7 +24,7 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 | Button | Lists | A set |
 | --- | --- | --- |
 | A | Open or play (Live: play or stop) | Pause, play |
-| Hold A | A set: favorite, play from the start, remove from Recent. A show or artist: favorite | The same page |
+| Hold A | A set: favorite, go to its show or artist, play from the start, remove from Recent. A show or artist: favorite | The same page |
 | B | Back, or close (asks first) | Back to the list |
 | Up, Down | Move | Scroll the tracks |
 | Left, Right | Sets: move five. Names: letter. Calendar: day. Star tab, results: kind | 30 seconds back, on |
@@ -28,7 +32,8 @@ An unofficial app for BananaOS that plays [The Lot Radio](https://www.thelotradi
 | Y | Sets: order. Shows: staff picks or all. Live: fill the screen | Fill the screen |
 | Hold Y | Sets, a show, an artist: staff picks or all | |
 | L2 | Visuals or video, while something plays | The same |
-| R2 | Next visual | The same |
+| R2 | Another visual | The same |
+| Hold R2 | The page of the visuals | The same |
 | X | Lists: search. Live: sound output | Sound output |
 | Start | Pause or play what is on | Pause, play |
 | Home | Close the app (asks first; Home again to stay) | The same |
@@ -38,11 +43,11 @@ Everything also works by touch. The accent color is the one picked in BananaOS (
 
 The site has no public API: the app sends the same requests as its pages (see `src/core/lot.h`). A redesign of the site can stop the archive from loading.
 
-Favorites and places are kept on the card, in `banana/lotradio/library.json` and `place.json`. The site marks only sets as staff picks, so the app counts them for each show, which takes a few seconds, and keeps the numbers for a day in `picks.json`. Accounts are not supported. The site gives only the first 1,000 names of its list of artists; the app adds the residents and the artists with the most sets, so some names late in the alphabet are missing. Their sets are still in the archive and under their shows.
+Favorites and places are kept on the card, in `banana/lotradio/library.json` and `place.json`. The site marks only sets as staff picks, so the app counts them for each show, which takes a few seconds, and keeps the numbers for a day in `picks.json`. Accounts are not supported. The site gives only the first 1,000 names of its lists, so the app counts shows and artists from the sets themselves: it brings a finished index, adds new sets at most every six hours, and reads all of them anew after a month (`index.json`).
 
 ## Install
 
-You need an RG DS Plus with BananaOS, Wi-Fi, and about 60 MB free on the card. The original RG DS may work too, but nobody has tried it.
+You need an RG DS Plus with BananaOS, Wi-Fi, and about 130 MB free on the card. The original RG DS may work too, but nobody has tried it.
 
 1. Download the file ending in `-rgds.zip` from the [latest release](https://github.com/KClough/lot-radio-rgds/releases/latest).
 2. Unzip it into the top folder of the SD card that holds BananaOS, the one with the `roms` and `banana` folders in it. To update, close the app first and let it replace the files.

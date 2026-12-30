@@ -196,10 +196,18 @@ namespace ba
 			{
 				using Act = App::Act;
 				bool star = acts[i] == Act::StarSet || acts[i] == Act::StarShow, on = acts[i] == Act::StarSet ? app.library.has(s.id) : star && app.library.has(Kind::Show, s.showKey);
-				const char* const names[] = {"Favorite this set", "Favorite the show", "Play from the start", "Remove from Recent", "Clear all of Recent..."};
-				std::string sub[] = {"", s.show, "Now at " + clockText(app.menuPlace()), "Forgets where you left off", "Asks first"};
-				row(c, r, i, names[(int)acts[i]], sub[(int)acts[i]], Text);
-				if (star) c.pixels(on ? art::starOn : art::starOff, 610, lay::list.y + i * lay::RowH + 30, on ? Accent : Dim);
+				const char* const names[] = {"Favorite this set", "Favorite the show", "Show", "Artist", "Play from the start", "Remove from Recent", "Clear all of Recent..."};
+				std::string sub[] = {"", s.show, s.show, s.artistKeys.empty() ? "" : shown(s.artistKeys[0]), "Now at " + clockText(app.menuPlace()), "Forgets where you left off", "Asks first"};
+				int h = app.menuRow(), y = lay::list.y + i * h;
+				if (h == lay::RowH) row(c, r, i, names[(int)acts[i]], sub[(int)acts[i]], Text);
+				else		// one line each
+				{
+					if (i == r.cursor) { c.roundRect({6, y + 2, 628, h - 4}, Panel, 10); c.fill({6, y + 10, 4, h - 20}, Accent); }
+					int w = c.text(names[(int)acts[i]], 22, y + h / 2, Font::Body, Text);
+					c.text(sub[(int)acts[i]], 588, y + h / 2, Font::Small, Dim, Align::Right, 540 - w);
+				}
+				if (star) c.pixels(on ? art::starOn : art::starOff, 610, y + h / 2, on ? Accent : Dim);
+				else if (acts[i] == Act::OpenShow || acts[i] == Act::OpenArtist) c.pixels(art::play, 610, y + h / 2, Dim);
 			}
 			hints(c, {{"A", "Choose"}, {"B", "Back"}});
 		}
@@ -223,33 +231,7 @@ namespace ba
 		{
 			searchHead(c, app);
 			c.text("Search", 22, HeadY, Font::Body, Dim);
-			c.roundRect(lay::field, Panel, 10);
-			int cy = lay::field.y + lay::field.h / 2, x = lay::field.x + 14;
-			if (app.query.empty()) c.text("Name, show, artist or track", x + 8, cy, Font::Body, Dim);
-			else
-			{
-				// The end stays in view when it is long
-				std::string s = app.query;
-				while (c.width(s, Font::Body) > lay::field.w - 100) s.erase(0, 1);
-				x += c.width(s, Font::Body);
-				c.text(s, lay::field.x + 14, cy, Font::Body, Text);
-				c.pixels(art::erase, lay::wipe.x + lay::wipe.w / 2, cy, Dim);
-			}
-			c.fill({x + 2, cy - 13, 3, 26}, Accent);
-			for (int row = 0; row < lay::KeyRows; row++)
-				for (int col = 0; col < lay::KeyCols;)
-				{
-					int k = App::keyAt(row, col), n = 1;
-					while (col + n < lay::KeyCols && App::keyAt(row, col + n) == k) n++;
-					bool on = row == app.keyRow && app.keyCol >= col && app.keyCol < col + n;
-					int a = col + (k == 'a'), b = col + n - (k == 'l');		// these two are drawn like the other letters
-					int x0 = lay::keys.x + a * lay::keys.w / lay::KeyCols, x1 = lay::keys.x + b * lay::keys.w / lay::KeyCols;
-					Rect r{x0 + 3, lay::keys.y + row * lay::KeyH + 3, x1 - x0 - 6, lay::KeyH - 6};
-					c.roundRect(r, on ? Accent : Panel, 8);
-					std::string name = k == App::KeySpace ? "Space" : k == App::KeyDelete ? "Delete" : k == App::KeyGo ? "Show results" : std::string(1, (char)k);
-					c.text(name, r.x + r.w / 2, r.y + r.h / 2, k == App::KeyGo || k == App::KeyDelete ? Font::Small : Font::Body, on ? Ink : k == App::KeyGo ? Accent : Text, Align::Center);
-					col += n;
-				}
+			drawTyping(c, app.query, "Name, show, artist or track", app.pad);
 		}
 
 		// Staff picks only, or everything
@@ -388,10 +370,12 @@ namespace ba
 		void visualKeys(Canvas& c, const App& app, const Rect* r)
 		{
 			if (!app.visualsOk || !app.active()) return;
-			const char* const name[] = {"L2", "R2", "Y"};
-			const char* const what[] = {app.visuals ? "Video" : "Visuals", "Next", app.visualFull ? "Small" : "Fill"};
-			for (int i = 0; i < (app.visuals ? 3 : 1); i++)
+			const char* const name[] = {"L2", "R2", "Y", "Hold R2"};
+			const char* const what[] = {app.visuals ? "Video" : "Visuals", "Next", app.visualFull ? "Small" : "Fill", "More"};
+			for (int i = 0; i < (app.visuals ? 4 : 1); i++)
 			{
+				if (!r[i].w) continue;
+				if (i == 3) { c.roundRect(r[i], Panel, 12); c.text("More", r[i].x + r[i].w / 2, r[i].y + r[i].h / 2, Font::Small, Text, Align::Center); continue; }
 				int cx = r[i].x + r[i].w / 2, cy = r[i].y + r[i].h / 2;
 				c.roundRect(r[i], Panel, 12);
 				if (r[i].h > 50 && r[i].w < 120)		// one above the other
@@ -457,9 +441,11 @@ namespace ba
 			if (note) st = "Continued at " + clockText(app.startedAt());
 			if (st.empty() && (app.sound.there() || app.sound.onBlue())) st = "On " + app.sound.name();
 			bool twoKeys = app.showVisuals() && app.active();		// they take the corner
-			c.text(st, twoKeys ? 404 : 624, 23, Font::Small, app.state == State::Failed ? Red : note ? Accent : Dim, Align::Right, twoKeys ? 194 : 412);
-			c.text(s.title, 320, 62, Font::Title, Text, Align::Center, 600);
-			c.text(join(join(s.when, s.location, " · "), s.genres, " · "), 320, 95, Font::Small, Dim, Align::Center, 600);
+			const Color stCol = app.state == State::Failed ? Red : note ? Accent : Dim;
+			if (!twoKeys) c.text(st, 624, 23, Font::Small, stCol, Align::Right, 380);
+			c.text(s.title, 320, 66, Font::Title, Text, Align::Center, 600);		// an accent stays clear of the keys above
+			if (twoKeys && !st.empty()) c.text(st, 320, 99, Font::Small, stCol, Align::Center, 600);
+			else c.text(join(join(s.when, s.location, " · "), s.genres, " · "), 320, 99, Font::Small, Dim, Align::Center, 600);
 
 			double pos = app.position(), len = app.length();
 			int w = len > 0 ? (int)(lay::bar.w * std::min(1.0, pos / len)) : 0;
@@ -499,7 +485,39 @@ namespace ba
 	Color inkColor() { return Ink; }
 	void drawHints(Canvas& c, const std::vector<std::pair<const char*, const char*>>& list) { hints(c, list); }
 
-	void drawTop(Canvas& c, const App& app, const Player& player, bool fresh, const SysInfo& sys)
+	// What was typed, and the keys
+	void drawTyping(Canvas& c, const std::string& query, const char* empty, const KeyPad& pad)
+	{
+		c.roundRect(lay::field, Panel, 10);
+		int cy = lay::field.y + lay::field.h / 2, x = lay::field.x + 14;
+		if (query.empty()) c.text(empty, x + 8, cy, Font::Body, Dim);
+		else
+		{
+			// The end stays in view when it is long
+			std::string s = query;
+			while (c.width(s, Font::Body) > lay::field.w - 100) s.erase(0, 1);
+			x += c.width(s, Font::Body);
+			c.text(s, lay::field.x + 14, cy, Font::Body, Text);
+			c.pixels(art::erase, lay::wipe.x + lay::wipe.w / 2, cy, Dim);
+		}
+		c.fill({x + 2, cy - 13, 3, 26}, Accent);
+		for (int row = 0; row < lay::KeyRows; row++)
+			for (int col = 0; col < lay::KeyCols;)
+			{
+				int k = KeyPad::at(row, col), n = 1;
+				while (col + n < lay::KeyCols && KeyPad::at(row, col + n) == k) n++;
+				bool on = row == pad.row && pad.col >= col && pad.col < col + n;
+				int a = col + (k == 'a'), b = col + n - (k == 'l');		// these two are drawn like the other letters
+				int x0 = lay::keys.x + a * lay::keys.w / lay::KeyCols, x1 = lay::keys.x + b * lay::keys.w / lay::KeyCols;
+				Rect r{x0 + 3, lay::keys.y + row * lay::KeyH + 3, x1 - x0 - 6, lay::KeyH - 6};
+				c.roundRect(r, on ? Accent : Panel, 8);
+				std::string name = k == KeyPad::Space ? "Space" : k == KeyPad::Delete ? "Delete" : k == KeyPad::Go ? "Show results" : std::string(1, (char)k);
+				c.text(name, r.x + r.w / 2, r.y + r.h / 2, k == KeyPad::Go || k == KeyPad::Delete ? Font::Small : Font::Body, on ? Ink : k == KeyPad::Go ? Accent : Text, Align::Center);
+				col += n;
+			}
+	}
+
+	void drawTop(Canvas& c, const App& app, const Player& player, bool fresh, const SysInfo& sys, int plate, const Loading& loading)
 	{
 		int64_t clock = time(nullptr);
 		c.begin(rgb(0));
@@ -508,6 +526,8 @@ namespace ba
 		std::string st = app.stateText(), title = app.nowTitle(clock);
 		bool cover = visual ? app.visualFull : app.fill && p, on = p || visual;
 		if (visual && !app.visuals && st.empty()) st = "Loading the video...";
+		bool sign = !visual && loading.on();
+		if (sign && app.state == State::Connecting && !app.seeking() && app.sound.notice().empty()) st.clear();	// it says the same
 		if (visual) c.live(cover ? Rect{0, 0, 640, 480} : Rect{0, 60, 640, 360});
 		else if (p)
 		{
@@ -517,9 +537,15 @@ namespace ba
 		}
 		else
 		{
-			c.text("The Lot Radio", 320, 190, Font::Title, Text, Align::Center);
-			c.text(title, 320, 236, Font::Body, Dim, Align::Center, 600);
-			c.text(st, 320, 276, Font::Small, app.state == State::Failed ? Red : Accent, Align::Center, 600);
+			int up = sign ? 110 : 0;
+			c.text("The Lot Radio", 320, 190 - up, Font::Title, Text, Align::Center);
+			c.text(title, 320, 236 - up, Font::Body, Dim, Align::Center, 600);
+			c.text(st, 320, sign ? 400 : 276, Font::Small, app.state == State::Failed ? Red : Accent, Align::Center, 600);
+		}
+		if (sign)
+		{
+			if (p) loading.dark(c);
+			loading.draw(c, 320, p ? 240 : 260, 110);
 		}
 		if (on && !cover)
 		{
@@ -540,11 +566,13 @@ namespace ba
 				if (t >= 0) c.text(trackName(app.current.tracks[t]), 14, 450, Font::Small, Text, Align::Left, 588 - w);
 			}
 		}
+		if (visual && plate) drawVisualName(c, app, plate > 1, cover);
 		if (on && !st.empty())
 		{
 			int w = std::min(600, c.width(st, Font::Body)) + 40;
-			c.roundRect({320 - w / 2, 216, w, 48}, rgb(0x0B0B0B, 215), 12);
-			c.text(st, 320, 240, Font::Body, Text, Align::Center, 600);
+			int y = sign ? 372 : 240;
+			c.roundRect({320 - w / 2, y - 24, w, 48}, rgb(0x0B0B0B, 215), 12);
+			c.text(st, 320, y, Font::Body, Text, Align::Center, 600);
 		}
 	}
 
@@ -563,6 +591,7 @@ namespace ba
 			return;
 		}
 		if (app.sound.page() != Sound::Page::Shut) { drawSoundPage(c, app.sound); return; }
+		if (app.vis.shown()) { drawVisualPage(c, app); return; }
 		if (app.menu) { menuView(c, app); return; }
 		if (app.inPlayer)
 		{

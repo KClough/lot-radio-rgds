@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .deps
-          key: deps-${{ hashFiles('docker/Dockerfile', 'scripts/get-deps.sh', 'scripts/build-deps.sh', 'scripts/build-sender.sh', 'scripts/deps.sha256', 'packaging/projectm-fbo.patch') }}
+          key: deps-${{ hashFiles('docker/Dockerfile', 'scripts/get-deps.sh', 'scripts/build-deps.sh', 'scripts/build-sender.sh', 'scripts/deps.sha256', 'packaging/projectm-fbo.patch', 'packaging/projectm-speed.patch') }}
       - name: Build the libraries and the AirPlay sender
         if: steps.deps.outputs.cache-hit != 'true'
         run: |

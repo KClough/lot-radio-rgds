@@ -7,6 +7,7 @@
 #include "net.h"
 #include "core/stream.h"
 #include "core/text.h"
+#include "core/priority.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -330,6 +331,7 @@ namespace ba
 		void decodeAudio(SessionPtr sp, AVCodecContext* dec, AVRational tb)
 		{
 			Session& s = *sp;
+			rank(Rank::Stream);
 			SwrContext* swr = nullptr;
 			AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO, inLayout = {};
 			int inRate = 0, inFmt = -1;
@@ -536,6 +538,7 @@ namespace ba
 				if (ad && s.canSound) ta = std::thread(decodeAudio, sp, ad, c->streams[ai]->time_base);
 				else avcodec_free_context(&ad);
 
+				rank(Rank::Stream);			// only now, so that the threads that decode the video stay where they are
 				Timeline line;
 				AVPacket* p = av_packet_alloc();
 				while (!s.abort)
@@ -711,6 +714,14 @@ namespace ba
 				e = current->events.front();
 				current->events.pop_front();
 				return true;
+			}
+
+			int gaps() const override { return gapCount; }
+			std::string soundReport() override
+			{
+				char t[120];
+				snprintf(t, sizeof t, "%d gaps, longest wait for a block %d ms, least in reserve %d ms", (int)gapCount, slowest.exchange(0), least.exchange(9999));
+				return t;
 			}
 
 			const Picture* picture() const override { return shownFrame ? &pic : nullptr; }
@@ -959,6 +970,11 @@ namespace ba
 				if (s.abort || !s.haveA) return;
 				int64_t now = nowMs();
 				if (s.paused) { s.running = false; return; }
+				if (s.running)
+				{
+					if (int(now - s.cbAt) > slowest) slowest = int(now - s.cbAt);
+					if (int(s.count * 1000 / Rate) < least) least = int(s.count * 1000 / Rate);
+				}
 				if (s.shown && !std::isnan(s.dropUntil))
 				{
 					double skip = (s.dropUntil - (s.ringEnd - (double)s.count / Rate)) * Rate;
@@ -991,12 +1007,14 @@ namespace ba
 					out[i] = v;
 				}
 				s.consume(k);
+				if (k < n && !s.aEnd) gapCount++;
 				if (k < n) s.running = false;	// 모자라면 1초를 모은 뒤 잇는다
 				if (k) s.sounded = true;
 				if (k && !s.haveV) s.lastShown = now;
 				s.cv.notify_all();
 			}
 
+			std::atomic<int> gapCount{0}, slowest{0}, least{9999};
 			std::string caFile;
 			int maxHeight;
 			mutable std::mutex currentLock;

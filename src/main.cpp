@@ -128,14 +128,16 @@ int main(int argc, char** argv)
 		}
 		auto speaker = std::make_shared<Speaker>();
 		std::unique_ptr<Player> player = makePlayer(findCaFile(), 720, speaker);
-		Site site(findCaFile(), data);
+		Site site(findCaFile(), data, assets + "/index.json");
 		const char* sender = getenv("LOT_RADIO_SENDER");
 		std::unique_ptr<IOutputs> outputs = makeOutputs(speaker, sender && *sender ? sender : assets + "/../bin/cliairplay");
 		std::unique_ptr<IBluetooth> blue = makeBluetooth(speaker);
 		Sound sound(*outputs, data + "/sound.json", blue.get());
 		Library library(data);
-		App app(*player, site, sound, library);
-		VisualShow visuals(top, app, *player, speaker, assets + "/presets", data);
+		VisualPage page;
+		App app(*player, site, sound, library, page);
+		Loading loading;
+		VisualShow visuals(top, app, *player, speaker, assets + "/visuals", data);
 		auto ticks = [] { return (int64_t)SDL_GetTicks64(); };
 
 		Script script;
@@ -166,7 +168,7 @@ int main(int argc, char** argv)
 		script.next = ticks() + 200;
 		unsigned drawnTop = 0, drawnBottom = 0;
 		int64_t frames = 0, moves = 0, slow = 0, worst = 0;
-		int minute = -1, battery = -2;
+		int minute = -1, battery = -2, gaps = 0;
 		State lastState = State::Stopped;
 		Btn held = Btn::None;
 		int64_t repeatAt = 0;
@@ -236,16 +238,22 @@ int main(int argc, char** argv)
 				else if (s.rfind("shot:", 0) == 0) script.shot = s.substr(5);
 				else if (s == "home") app.button(Btn::Home, now);
 				else if (s == "suspend") app.suspend(now);
+				else if (s.rfind("load:", 0) == 0) setenv("LOT_RADIO_TEST_LOAD", s.substr(5).c_str(), 1);		// before the visuals begin, see Visualizer::work
 				else if (sscanf(s.c_str(), "media:%d", &a) == 1) app.media((MediaKey)a, now);		// 1 play, 2 pause, 3 next, 4 previous
 				else if (s == "state")
 				{
 					const Picture* p = player->picture();
 					const SetList* l = std::as_const(app).setList();
 					const NameList& n = std::as_const(app).nameList();
-					printf("%lld state %s live=%d tab=%d ask=%d inPlayer=%d cursor=%d sets=%d/%d pos=%.1f len=%.1f title=\"%s\" track=%d pic=%dx%d frames=%lld slow=%lld worst=%lld cpu=%ld slots=%d query=\"%s\" typing=%d scope=%d hits=%d/%d/%d visuals=%d full=%d shown=%d sound-only=%d moves=%lld err=%s\n", (long long)now, stateName(app.state), app.isLive, (int)app.tab, app.askQuit, app.inPlayer, l ? l->cursor : n.cursor, l ? (int)l->sets.size() : (int)n.names.size(), l ? l->total : n.total,
-						app.position(), app.length(), app.nowTitle(time(nullptr)).c_str(), app.isLive ? -1 : app.trackAt(app.position()), p ? p->w : 0, p ? p->h : 0, (long long)frames, (long long)slow, (long long)worst, cpuMs(), (int)app.live.slots.size(), app.query.c_str(), app.typing, app.scope, app.found.total, app.hits[0].total, app.hits[1].total, app.visuals, app.visualFull, visuals.showing(), player->soundOnly(), (long long)moves, errText(app.playErr));
+					printf("%lld state %s live=%d tab=%d ask=%d inPlayer=%d cursor=%d sets=%d/%d pos=%.1f len=%.1f title=\"%s\" track=%d pic=%dx%d frames=%lld slow=%lld worst=%lld cpu=%ld slots=%d query=\"%s\" typing=%d scope=%d hits=%d/%d/%d visuals=%d full=%d shown=%d sound-only=%d moves=%lld loading=%d err=%s\n", (long long)now, stateName(app.state), app.isLive, (int)app.tab, app.askQuit, app.inPlayer, l ? l->cursor : n.cursor, l ? (int)l->sets.size() : (int)n.names.size(), l ? l->total : n.total,
+						app.position(), app.length(), app.nowTitle(time(nullptr)).c_str(), app.isLive ? -1 : app.trackAt(app.position()), p ? p->w : 0, p ? p->h : 0, (long long)frames, (long long)slow, (long long)worst, cpuMs(), (int)app.live.slots.size(), app.query.c_str(), app.typing, app.scope, app.found.total, app.hits[0].total, app.hits[1].total, app.visuals, app.visualFull, visuals.showing(), player->soundOnly(), (long long)moves, loading.on(), errText(app.playErr));
 					printf("  picks=%d mine=%d menu=%d/%d clear=%d gone=%d picked=%d recent=%d/%d stars=%d/%d/%d waiting=\"%s\"\n", l ? l->picks : app.tab == Tab::Shows && app.showPicks, app.mine, app.menu, app.menuCursor, app.askClear, app.gone(l ? l->cursor : n.cursor), app.picked[3], app.mineSets[0].total, (int)library.recent.size(), app.mineSets[1].total, app.mineNames[0].total, app.mineNames[1].total, app.waiting() ? app.waiting()->set.title.c_str() : "");
 					if (sound.usable()) printf("  sound page=%d out=\"%s\" chosen=\"%s\" casting=%d waiting=%d volume=%d speakers=%d blue=%d lag=%.3f net=\"%s\" note=\"%s\" text=\"%s\"\n", (int)sound.page(), sound.name().c_str(), sound.airplay() ? sound.speaker().name.c_str() : "", outputs->casting(), player->waiting(), sound.volume(), (int)sound.receivers().size(), (int)sound.bluetooth().devices.size(), speaker->lag(), sound.network().c_str(), sound.notice().c_str(), app.stateText().c_str());
+					const Plan& plan = page.plan;
+					const Pick on = plan.now().value_or(Pick{});
+					printf("  visuals page=%d engine=%s now=%s/%d \"%s\" place=\"%s\" coming=%s locked=%d limit=%d plays=\"%s\" stars=%d levels=%d rows=%d hits=%d slow=%d drawing: %s\n", (int)page.page(), info(plan.engine()).id, info(on.engine).id, plan.now() ? on.number : -1, page.cat.name(on).c_str(), page.placeText().c_str(),
+						plan.coming() ? info(*plan.coming()).id : "", plan.isLocked(), page.cat.limit, plan.words().c_str(), (int)plan.stars().size(), (int)page.levels.size(), page.levels.empty() ? 0 : (int)page.levels.back().rows.size(), page.hits, (int)page.cat.slow.size(), visuals.report().c_str());
+					printf("  playing: %s\n", player->soundReport().c_str());
 					worst = 0;
 				}
 				else if (pushButton(s, true)) pushButton(s, false);
@@ -255,6 +263,7 @@ int main(int argc, char** argv)
 			int frameWait = 100;
 			bool fresh = player->pump(now, frameWait);
 			app.tick(now);
+			if (int g = player->gaps(); g != gaps) { gaps = g; printf("%lld.%03lld sound gap: %s; visuals: %s\n", (long long)(now / 1000), (long long)(now % 1000), player->soundReport().c_str(), visuals.report().c_str()); }
 			if (app.state != lastState)
 			{
 				printf("%lld.%03lld %s%s at %.1f%s%s\n", (long long)(now / 1000), (long long)(now % 1000), stateName(app.state), app.isLive ? " live" : (" " + app.current.id).c_str(), app.position(),
@@ -269,9 +278,10 @@ int main(int argc, char** argv)
 			if (again) redrawAt = now + 250;
 			bool shot = !script.shot.empty();
 			bool moved = visuals.update(now);
-			if (fresh || moved || sysNew || again || shot || drawnTop != app.revision)
+			bool turning = loading.update(now, app.loading() && !visuals.showing());
+			if (fresh || moved || turning || sysNew || again || shot || drawnTop != app.revision)
 			{
-				drawTop(top, app, *player, fresh, sys);
+				drawTop(top, app, *player, fresh, sys, visuals.plate(), loading);
 				if (shot) top.capture(opt.shots + "/" + script.shot + "-top.bmp");
 				top.end();
 				visuals.presented();
@@ -293,6 +303,7 @@ int main(int argc, char** argv)
 			waitMs = std::min(app.state == State::Playing ? frameWait : 16, plat.device() ? 12 : 16);
 		}
 		app.finish();
+		visuals.save();
 		site.close();
 		player->close();
 		player.reset();

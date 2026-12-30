@@ -52,9 +52,10 @@ namespace ba
 		{
 			Json tracks = Json::array();
 			for (auto& t : s.tracks) tracks.a.push_back(std::move(Json::object().set("at", number(t.at)).set("title", t.title).set("artist", t.artist)));
-			Json j = Json::object();
+			Json j = Json::object(), who = Json::array();
+			for (auto& k : s.artistKeys) who.a.push_back(k);
 			j.set("id", s.id).set("title", s.title).set("url", s.url).set("when", s.when).set("artists", s.artists).set("genres", s.genres).set("location", s.location);
-			j.set("show", s.show).set("showKey", s.showKey).set("length", number(s.length)).set("tracks", tracks);
+			j.set("show", s.show).set("showKey", s.showKey).set("length", number(s.length)).set("tracks", tracks).set("artistKeys", who);
 			return j;
 		}
 
@@ -71,6 +72,7 @@ namespace ba
 			s.show = j["show"].str();
 			s.showKey = j["showKey"].str();
 			s.length = (double)whole(j["length"]);
+			for (auto& k : j["artistKeys"].a) if (!k.str().empty()) s.artistKeys.push_back(k.str());
 			for (auto& t : j["tracks"].a) s.tracks.push_back({(double)whole(t["at"]), t["title"].str(), t["artist"].str()});
 			return !s.id.empty() && !s.title.empty();
 		}

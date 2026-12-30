@@ -26,7 +26,12 @@ export LOT_RADIO_SENDER=$SENDER
 export LD_LIBRARY_PATH=$D/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 # For tests: steps left in this file are played once (see src/main.cpp)
 STEPS=$(cat "$LOT_RADIO_HOME/test-steps" 2>/dev/null) && rm -f "$LOT_RADIO_HOME/test-steps"
-if [ -n "$STEPS" ]; then "$BIN" --script "$STEPS" --shots "$LOT_RADIO_HOME" & else "$BIN" & fi
+if [ -n "$STEPS" ]; then
+	# A test makes no sound and leaves the user's own picks, place and settings alone
+	export LOT_RADIO_HOME=${LOT_RADIO_TEST_HOME:-/tmp/lotradio-test} SDL_AUDIODRIVER=dummy
+	mkdir -p "$LOT_RADIO_HOME"
+	"$BIN" --script "$STEPS" --shots "$LOT_RADIO_HOME" &
+else "$BIN" & fi
 APP=$!
 trap 'kill -TERM $APP 2>/dev/null' TERM INT HUP
 wait $APP; S=$?

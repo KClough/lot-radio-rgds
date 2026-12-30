@@ -8,7 +8,7 @@ OUT=${BA_BUILD:-/tmp/lot-radio-build}/$ARCH/app
 ARGS=(-DBA_DEPS="$ROOT/.deps/$ARCH" -DBA_FREETYPE="$(ls /usr/lib/$ARCH-linux-gnu/libfreetype.so.6)")
 if [ "$ARCH" = aarch64 ]; then
 	ARGS+=(-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++
-		-DCMAKE_CXX_FLAGS=-mcpu=cortex-a55 -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER)
+		-DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_C_FLAGS=-mcpu=cortex-a55 -DCMAKE_CXX_FLAGS=-mcpu=cortex-a55 -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER)
 fi
 mkdir -p "${OUT%/*}"
 [ -f "$OUT/build.ninja" ] || cmake -S "$ROOT" -B "$OUT" -G Ninja "${ARGS[@]}" > "$OUT.cmake.log" 2>&1 || { cat "$OUT.cmake.log"; exit 1; }

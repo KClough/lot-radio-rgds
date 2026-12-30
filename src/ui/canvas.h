@@ -63,6 +63,7 @@ namespace ba
 
 		void fill(Rect r, Color c);
 		void roundRect(Rect r, Color c, int radius);
+		void triangle(const float (&p)[3][2], float radius, Color c);	// as if drawn with a round pen of this radius; smooth edges
 		void box(Rect r, Color c);					// 모서리를 한 칸 비운 면. setModern이면 둥근 면
 		int width(const std::string& s, Font f);	// 논리 단위
 		// cy는 글자의 가운데 높이. maxW를 넘으면 글자 경계에서 줄이고 …을 붙인다. 그린 너비를 돌려준다

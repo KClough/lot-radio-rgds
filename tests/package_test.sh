@@ -5,7 +5,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 -m zipfile -e "$ROOT/dist/Lot-Radio-v$(cat "$ROOT/VERSION")-rgds.zip" "$T"
 A=$T/store/apps/lotradio
-for f in "$T/store/tiles/The Lot Radio.sh" "$T/store/tiles/media/box/The Lot Radio.png" $A/{run.sh,VERSION,README.md,bin/cliairplay,share/fonts,share/presets,licenses/NOTICE.txt,licenses/cliairplay-build.sh}; do
+for f in "$T/store/tiles/The Lot Radio.sh" "$T/store/tiles/media/box/The Lot Radio.png" $A/{run.sh,VERSION,README.md,bin/cliairplay,share/fonts,share/visuals/visuals.pack,share/index.json,licenses/NOTICE.txt,licenses/cliairplay-build.sh}; do
 	[ -s "$f" ] || { echo "missing: ${f#"$T/"}"; exit 1; }
 done
 chmod +x $A/bin/*

@@ -4,6 +4,7 @@
 #include "core/text.h"
 #include <sys/stat.h>
 #include <unistd.h>
+#include "core/index.h"
 #include "core/lot.h"
 #include "core/stream.h"
 #include "player/ear.h"
@@ -106,7 +107,32 @@ int main()
 	CHECK(!readPicks(keptText, 1798300000 + 86400, kept) && !readPicks(keptText, 1798299999, kept) && !readPicks("", 1798300000, kept) && !readPicks(keptText.substr(0, 40), 1798300000, kept));
 	mergeNames(inOrder, picked);
 	CHECK(inOrder.size() == 2 && inOrder[0].name == "Freq" && inOrder[1].picks == 2);
+	// The index of names: counted from the sets, with the spelling that the filter wants
+	CHECK(plain("\u0101bnam\u0101 \u00d6X") == "abnama ox" && letterOf("\u00c2san") == 1 && letterOf("\u1228 (Rachel)") == 18);
+	{
+		auto set = [](const char* id, const char* show, std::vector<std::string> who, int64_t at) { Set s; s.id = id; s.showKey = show; s.artistKeys = who; s.start = at; return s; };
+		SetPage p1, p2, p3;
+		p1.sets = {set("c", "Zed", {"Juan MacLean ", "\u0101b"}, 3000), set("b", "Zed", {"Juan MacLean ", "Juan MacLean "}, 2000)};
+		p1.next = "x";
+		p2.sets = {set("b", "Zed", {"Juan MacLean "}, 2000), set("a", "", {"Bo"}, 1000)};
+		Counting first(Index(), 1e9);
+		CHECK(first.anew() && first.add(p1) && !first.add(p2));
+		first.notes(Kind::Artist, {{"Bo", "Bo", "Resident", 0}, {"Nobody", "Nobody", "x", 0}});
+		Index i = first.done(1e9), j;
+		CHECK(first.added() == 3 && i.names[0].size() == 1 && i.names[0][0].sets == 2 && i.names[1].size() == 3);
+		CHECK(j.parse(i.text()) && j.read == 1e9 && j.from == 1000 && j.seen.size() == 3 && j.names[1][0].name == "\u0101b" && j.names[1][1].note == "Resident" && j.names[1][2].key == "Juan MacLean " && j.names[1][2].name == "Juan MacLean" && j.names[1][2].sets == 2);
+		CHECK(j.exact(Kind::Artist, {"juan maclean", "juan maclean", "", 0}) == &j.names[1][2] && !j.exact(Kind::Show, {"Bo", "Bo", "", 0}));
+		// Later: one new set, one that came late, and then only what is known
+		p3.sets = {set("d", "New", {"Bo"}, 4000), set("c", "Zed", {}, 3000), set("late", "Zed", {}, 2500), set("b", "Zed", {}, 2000), set("a", "", {}, 1000), set("old", "Zed", {}, 900)};
+		p3.next = "y";
+		Counting next(j, 1e9 + 7 * 3600);
+		CHECK(!next.anew() && !next.add(p3));
+		Index k = next.done(1e9 + 7 * 3600);
+		CHECK(next.added() == 2 && k.names[0].size() == 2 && k.names[0][0].name == "New" && k.names[0][1].sets == 3 && k.names[1][1].sets == 2 && k.full == 1e9);
+		CHECK(Counting(k, 1e9 + 31 * 86400).anew() && !j.parse("{}") && !j.parse(""));
+	}
 	SetPage sp;
+	CHECK(readSets("1:{\"total\":1,\"items\":[{\"sys\":{\"id\":\"a\"},\"show\":{\"name\":\"$$S\",\"artists\":{\"items\":[{\"name\":\"Q \"}]}},\"startTimestamp\":\"2026-12-24T03:15:10.000Z\"}]}", sp) && sp.sets[0].artistKeys == std::vector<std::string>{"Q "} && sp.sets[0].start == 1798082110 && sp.sets[0].showKey == "$S");
 	CHECK(readSets("1:{\"total\":3,\"limit\":1,\"skip\":1,\"items\":[{\"sys\":{\"id\":\"a\"},\"title\":\"T\"}]}", sp) && sp.next == "2");
 	CHECK(readSets("1:{\"total\":2,\"limit\":1,\"skip\":1,\"items\":[{\"sys\":{\"id\":\"a\"},\"title\":\"T\"}]}", sp) && sp.next.empty());
 	CHECK(readSets("1:{\"total\":2000,\"limit\":1,\"skip\":1000,\"items\":[]}", sp) && sp.next.empty());

@@ -32,6 +32,8 @@ unpack ffmpeg ffmpeg-7.1.3.tar.xz
 unpack projectm libprojectM-4.1.8.tar.gz
 # 4.1.8 always draws to the screen. This lets it draw into a texture, as 4.2 does
 grep -q projectm_opengl_render_frame_fbo "$B/src/projectm/src/libprojectM/ProjectMCWrapper.cpp" || patch -s -d "$B/src/projectm" -p1 < "$ROOT/packaging/projectm-fbo.patch"
+# Faster on tile based graphics chips: new buffers instead of waiting for old ones, and the blur drawn straight into its texture
+grep -q "into the blur texture itself" "$B/src/projectm/src/libprojectM/MilkdropPreset/BlurTexture.cpp" || { patch -s -d "$B/src/projectm" -p1 < "$ROOT/packaging/projectm-speed.patch"; rm -f "$B"/*/prefix/lib/libprojectM-4.so*; }
 # 이미 고친 파일은 건드리지 않아야 다시 실행할 때 빌드가 되풀이되지 않는다
 patch_src() {	# 파일, 고친 뒤에 있어야 하는 글, sed 식
 	local f=$B/src/ffmpeg/libavformat/$1

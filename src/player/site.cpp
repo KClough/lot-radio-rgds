@@ -25,17 +25,18 @@ namespace ba
 		// A question the site's pages ask. The ID is the one of the day this was written: when it is out of date the site
 		// refuses it and it is looked up again
 		struct Action { const char* name; const char* page; std::string id; int64_t lookedAt = 0; };
-		enum { Episodes, LiveStreams, Shows, Artists, Facets, FindEpisodes, FindShows, FindArtists, Actions };
+		enum { Episodes, LiveStreams, Shows, Artists, FindEpisodes, FindShows, FindArtists, Actions };
 		constexpr int PageSize = 16;		// what the site itself asks for
-		constexpr int PicksPage = 100, MostPicksPages = 50;
+		constexpr int PicksPage = 100, MostPicksPages = 50, IndexPage = 250, MostIndexPages = 100;
+		constexpr int NamesPage = 100, MostNames = 1000;		// the site refuses to send very many shows at once, and gives no names after the first thousand
 		constexpr size_t MaxBytes = 8 << 20;
 		constexpr int64_t Limit = 25 * 1000000LL;
 	}
 
 	struct Site::Shared
 	{
-		struct Job { SiteAnswer::Type type; int tag; Kind kind; int action; std::string body; };
-		std::string ca, file, picksFile;
+		struct Job { SiteAnswer::Type type; int tag; Kind kind; int action; std::string body; bool index = false; };
+		std::string ca, file, picksFile, indexFile, brought;
 		std::mutex m;
 		std::condition_variable cv;
 		std::deque<Job> jobs;
@@ -44,12 +45,15 @@ namespace ba
 		int64_t born = 0;
 		std::vector<Name> picked;			// shows with staff picks, while they are counted
 		int picksPages = 0;
+		std::shared_ptr<const Index> index;	// what is known
+		std::unique_ptr<Counting> counting;	// while new sets are read
+		int step = 0, indexPages = 0, namesSkip = 0;		// 0 sets, 1 shows, 2 artists, 3 residents
+		int64_t indexAt = 0;				// last try
 		Action actions[Actions] = {
 			{"getEpisodes", "/the-index", "40bcf0c84ba7c4f8ba734ee89e00cd2406bb31adf2"},
 			{"refreshLiveStreams", "/the-index", "003248f993916586d03fac1a368a643f1c76169277"},
 			{"getShows", "/shows", "4025d2b26bdbc6868498301cfdfe1965c5e890b08a"},
 			{"getArtists", "/artists", "c0b1b14d1fa3c25af6901352136b35491ba305d5d6"},
-			{"getEpisodeFacetValues", "/the-index", "40cafe38eae3fc3606c82a57e3affe68d3025a8400"},
 			{"searchEpisodes", "/search?q=a", "c076c622a62a82662669e9718e24e437c9a6e56af2"},
 			{"searchShows", "/search?q=a", "c003dfbc2bd09e0a5eba8d703ef94ab6ce248e29f0"},
 			{"searchArtists", "/search?q=a", "c088d9256956f305da3e736fbf2f764ce2f5550c2f"}};
@@ -141,7 +145,6 @@ namespace ba
 			{
 			case SiteAnswer::Sets: case SiteAnswer::Picked: return readSets(body, a.page);
 			case SiteAnswer::LiveNow: return readLive(body, a.live);
-			case SiteAnswer::Counts: return readCounts(body, a.names);
 			default: return readNames(body, a.names);
 			}
 		}
@@ -198,6 +201,81 @@ namespace ba
 			return false;
 		}
 
+		static std::string whole(const std::string& path)
+		{
+			std::ifstream f(path);
+			std::stringstream t;
+			t << f.rdbuf();
+			return t.str();
+		}
+
+		void known(std::shared_ptr<const Index> i)
+		{
+			index = i;
+			SiteAnswer a;
+			a.type = SiteAnswer::AllNames;
+			a.index = i;
+			std::lock_guard<std::mutex> l(m);
+			answers.push_back(std::move(a));
+		}
+
+		// One page at a time, as with the staff picks. True: j asks for the next one
+		bool countAll(Job& j, SiteAnswer& a)
+		{
+			double now = (double)time(nullptr);
+			if (j.body.empty())
+			{
+				if (!index)
+				{
+					auto own = std::make_shared<Index>(), old = std::make_shared<Index>();
+					bool mine = own->parse(whole(indexFile)), theirs = old->parse(whole(brought));
+					if (mine || theirs) known(mine && (!theirs || own->read >= old->read) ? own : old);
+				}
+				// A clock that is behind the index is wrong: nothing can be said about its age then
+				if (counting || (index && (now - index->read < Counting::Fresh || (indexAt && av_gettime_relative() - indexAt < 600 * 1000000LL)))) return false;
+				indexAt = av_gettime_relative();
+				counting = std::make_unique<Counting>(index ? *index : Index(), now);
+				step = indexPages = namesSkip = 0;
+				j.body = setsRequest("", true, IndexPage);
+			}
+			answer(j, a);
+			if (a.err != Err::None)
+			{
+				printf("site: index: %s\n", errText(a.err));
+				counting.reset();
+				if (!index) { std::lock_guard<std::mutex> l(m); SiteAnswer none; none.type = SiteAnswer::AllNames; none.err = a.err; answers.push_back(none); }
+				return false;
+			}
+			auto ask = [&](int to)
+			{
+				step = to;
+				j.type = SiteAnswer::Names;
+				j.action = to == 1 ? Shows : Artists;
+				j.body = to == 3 ? namesRequest(MostNames, 0, true) : namesRequest(NamesPage, namesSkip, false);
+				return true;
+			};
+			if (step == 0)
+			{
+				if (counting->add(a.page) && ++indexPages < MostIndexPages) { j.body = setsRequest(a.page.next, true, IndexPage); return true; }
+				if (counting->anew()) return ask(1);		// what the site says about them
+			}
+			else
+			{
+				counting->notes(step == 1 ? Kind::Show : Kind::Artist, a.names.names);
+				namesSkip += NamesPage;
+				if (step < 3 && !a.names.names.empty() && namesSkip < std::min(a.names.total, MostNames)) return ask(step);
+				namesSkip = 0;
+				if (step < 3) return ask(step + 1);
+			}
+			auto n = std::make_shared<Index>(counting->done(now));
+			printf("site: index: %d %ssets, %d shows, %d artists\n", counting->added(), counting->anew() ? "" : "new ", (int)n->names[0].size(), (int)n->names[1].size());
+			counting.reset();
+			std::string tmp = indexFile + ".new";
+			{ std::ofstream f(tmp); f << n->text(); f.close(); if (f) rename(tmp.c_str(), indexFile.c_str()); }
+			known(n);
+			return false;
+		}
+
 		static void run(std::shared_ptr<Shared> s)
 		{
 			s->load();
@@ -210,12 +288,13 @@ namespace ba
 				s->jobs.pop_front();
 				l.unlock();
 				SiteAnswer a;
-				bool more = false;
-				if (j.type == SiteAnswer::Picked) more = s->countPicked(j, a);
+				bool more = false, quiet = j.index;
+				if (j.index) more = s->countAll(j, a);
+				else if (j.type == SiteAnswer::Picked) more = s->countPicked(j, a);
 				else s->answer(j, a);
 				l.lock();
 				if (more) s->jobs.push_back(std::move(j));
-				else s->answers.push_back(std::move(a));
+				else if (!quiet) s->answers.push_back(std::move(a));
 			}
 		}
 
@@ -231,11 +310,13 @@ namespace ba
 		}
 	};
 
-	Site::Site(std::string ca, std::string folder) : s(std::make_shared<Shared>())
+	Site::Site(std::string ca, std::string folder, std::string brought) : s(std::make_shared<Shared>())
 	{
 		s->ca = std::move(ca);
 		s->file = folder + "/site.json";
 		s->picksFile = folder + "/picks.json";
+		s->indexFile = folder + "/index.json";
+		s->brought = std::move(brought);
 		avformat_network_init();
 		std::thread(Shared::run, s).detach();
 	}
@@ -244,11 +325,9 @@ namespace ba
 
 	void Site::askSets(int tag, const std::string& cursor, bool newest, Kind kind, const std::string& key, bool picks) { s->add({SiteAnswer::Sets, tag, kind, kind == Kind::Search ? FindEpisodes : Episodes, setsRequest(cursor, newest, PageSize, kind, key, picks)}); }
 	void Site::askLive() { s->add({SiteAnswer::LiveNow, 0, Kind::All, LiveStreams, "[]"}); }
-	void Site::askNames(int tag, Kind kind, int skip) { s->add({SiteAnswer::Names, tag, kind, kind == Kind::Show ? Shows : Artists, namesRequest(pageOf(kind), skip, false)}); }
+	void Site::askIndex() { s->add({SiteAnswer::Sets, 0, Kind::All, Episodes, "", true}); }
 	void Site::askPicked(int tag) { s->add({SiteAnswer::Picked, tag, Kind::Show, Episodes, ""}); }
 	void Site::askSearch(int tag, Kind kind, const std::string& words) { s->add({SiteAnswer::Names, tag, kind, kind == Kind::Show ? FindShows : FindArtists, searchRequest(words, MostFound, 0)}); }
-	void Site::askResidents(int tag) { s->add({SiteAnswer::Residents, tag, Kind::Artist, Artists, namesRequest(MostNames, 0, true)}); }
-	void Site::askCounts(int tag, Kind kind) { s->add({SiteAnswer::Counts, tag, kind, Facets, countsRequest(kind)}); }
 
 	bool Site::poll(SiteAnswer& a)
 	{

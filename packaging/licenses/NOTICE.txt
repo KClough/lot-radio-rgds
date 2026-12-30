@@ -21,11 +21,16 @@ projectM 4.1.8 (lib/libprojectM-4)
   It plays presets made for MilkDrop by Ryan Geiss. The change is in projectM-changes.patch, the build script in FFmpeg-build.sh.
   This is a shared library: you can build your own file with the same name and replace it in the lib folder.
   projectM-LICENSE.txt
-  The MilkDrop presets in share/presets are unmodified. Copyright remains with the authors named in the file names.
+  The MilkDrop presets in share/visuals/visuals.pack are unmodified; the file only packs them. Copyright remains with the authors named in the file names.
   Neither the MIT license of this app nor projectM's LGPL covers them. We could not verify permission to redistribute
   each file. Rights holders can ask for a correction or removal at https://github.com/KClough/lot-radio-rgds/issues/new
   Please give the file name and your connection to the work. Issues are public.
   They come from https://github.com/projectM-visualizer/presets-cream-of-the-crop and presets-milkdrop-original
+
+Light synths by Jeff Minter (Llamasoft) in share/visuals: Psychedelia, Colourspace, Colourspace ST, Trip-A-Tron and the
+Virtual Light Machine. The programs are unmodified and included with permission; copyright remains with their owners, and the
+MIT license of this app does not cover them. The firmware of VLM-2 and Neon is not included: the app reads it from files that
+the user puts on the card.
 
 cliairplay 0.5.34 (bin/cliairplay), the AirPlay sender. A separate program that the app starts and talks to through pipes
   Copyright 2024-2026 Music Assistant Contributors, with libraop by philippe44 and others

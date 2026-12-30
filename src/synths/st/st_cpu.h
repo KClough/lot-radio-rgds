@@ -1,0 +1,32 @@
+// From tripatron/src/cpu.h of the Lightsynth Collection by jedeyesniv-art (MIT-0). Lot Radio: without its tests
+// The 68000 as the machine sees it. Implemented by cpu_musashi.cpp (interpreter, the reference) - the static
+// recompilation will implement the same interface.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace st {
+class Machine;
+}
+
+namespace cpu {
+
+enum Reg { D0 = 0, A0 = 8, A7 = 15, PC = 16, SR, USP, SSP, PPC };
+
+void Init(st::Machine* machine, bool m68030 = false);  // the Falcon's 68030, else the ST's 68000
+int Execute(int cycles);  // runs at least `cycles` (unless ended early); returns cycles run
+int CyclesRun();          // cycles run so far in the current Execute (0 outside)
+void EndSlice();          // makes the current Execute return after this instruction
+// Inside a code hook: CPU time for the instruction it replaced (beyond the hook's own), so CPU-timed code keeps its pace.
+void UseCycles(int cycles);
+void SetIrq(int level);
+uint32_t Get(Reg r);
+void Set(Reg r, uint32_t v);
+// The CPU's state, for running a copy of the machine and coming back (look-ahead).
+std::vector<uint8_t> SaveContext();
+void RestoreContext(const std::vector<uint8_t>& context);
+// Whose bus the CPU uses (Init sets it).
+void SetMachine(st::Machine* machine);
+
+}  // namespace cpu

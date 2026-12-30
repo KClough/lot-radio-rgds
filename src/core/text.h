@@ -58,6 +58,20 @@ namespace ba
 		return s;
 	}
 
+	// Small letters without accents, to sort and to compare Latin names
+	inline std::string plain(const std::string& s)
+	{
+		static const char base[] = "aaaaaaaceeeeiiiidnooooo?ouuuuytsaaaaaaaceeeeiiiidnooooo?ouuuuytyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiii??jjkk?llllll??llnnnnnn???oooooooorrrrrrsssssssstttt??uuuuuuuuuuuuwwyyyzzzzzz?";		// U+00C0 to U+017F
+		std::string out;
+		for (size_t i = 0; i < s.size();)
+		{
+			uint32_t c = nextCodepoint(s, i);
+			if (c >= 0xC0 && c < 0x180 && base[c - 0xC0] != '?') out += base[c - 0xC0];
+			else if (c < 0x300 || c > 0x36F) out += utf8(c >= 'A' && c <= 'Z' ? c + 32 : c);
+		}
+		return out;
+	}
+
 	// Capital letter, for Latin, Greek and Cyrillic
 	inline uint32_t upper(uint32_t c)
 	{
